@@ -5,7 +5,7 @@ import {
   Plus,
   Search,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useAppStore } from "../../store/useAppStore.js"
 import {
@@ -51,6 +51,11 @@ export default function TasksPage() {
   const [tab, setTab] = useState(
     params.get("view") === "mine" ? "My Tasks" : "All",
   )
+
+  useEffect(() => {
+    setTab(params.get("view") === "mine" ? "My Tasks" : "All")
+    setPage(1)
+  }, [params])
   const [selected, setSelected] = useState([])
   const [page, setPage] = useState(1)
   const [filters, setFilters] = useState({
@@ -69,15 +74,17 @@ export default function TasksPage() {
         .filter(
           (task) =>
             tab !== "My Tasks" ||
-            (task.assignee?.email === user?.email ||
-              task.assignee?.name === user?.name),
+            (task.assignee &&
+              ((user?.id && (task.assigneeId === user.id || task.assignee.id === user.id)) ||
+                (user?.email && task.assignee.email === user.email) ||
+                (!task.assignee.email && user?.name && task.assignee.name === user.name))),
         )
         .filter(
           (task) =>
             tab !== "Assigned" ||
             (task.assignee &&
-              task.assignee?.email !== user?.email &&
-              task.assignee?.name !== user?.name),
+              !(user?.id && (task.assigneeId === user.id || task.assignee.id === user.id)) &&
+              !(user?.email && task.assignee.email === user.email)),
         )
         .filter(
           (task) =>
@@ -102,14 +109,21 @@ export default function TasksPage() {
             task.project === filters.project ||
             task.projectId === filters.project,
         )
-        .sort((a, b) =>
-          filters.sort === "Due date"
-            ? String(a.due || "").localeCompare(String(b.due || ""))
-            : filters.sort === "Priority"
-              ? ["Urgent", "High", "Medium", "Low"].indexOf(a.priority) -
-                ["Urgent", "High", "Medium", "Low"].indexOf(b.priority)
-              : a.title.localeCompare(b.title),
-        ),
+        .sort((a, b) => {
+          if (filters.sort === "Due date") {
+            const ta = a.dueDate ? new Date(a.dueDate).getTime() : Number.POSITIVE_INFINITY
+            const tb = b.dueDate ? new Date(b.dueDate).getTime() : Number.POSITIVE_INFINITY
+            return (Number.isNaN(ta) ? Number.POSITIVE_INFINITY : ta) -
+              (Number.isNaN(tb) ? Number.POSITIVE_INFINITY : tb)
+          }
+          if (filters.sort === "Priority") {
+            return (
+              ["Urgent", "High", "Medium", "Low"].indexOf(a.priority) -
+              ["Urgent", "High", "Medium", "Low"].indexOf(b.priority)
+            )
+          }
+          return a.title.localeCompare(b.title)
+        }),
     [tasks, tab, filters, user],
   )
 

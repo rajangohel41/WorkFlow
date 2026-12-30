@@ -1,5 +1,6 @@
 import { useEffect, lazy, Suspense } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   setOrganizationId,
   setUnauthorizedHandler,
@@ -7,18 +8,23 @@ import {
 } from "../api/client.js";
 import { useAppStore } from "../store/useAppStore.js";
 import { useMe } from "../hooks/useWorkflowQueries.js";
+import { disconnectSocket } from "../hooks/useSocket.js";
 
 const ErrorPage = lazy(() => import("../pages/ErrorPage.jsx"));
 
 export function AuthProvider({ children }) {
   const clearAuth = useAppStore((s) => s.clearAuth);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setAuthToken(null);
+      setOrganizationId(null);
+      disconnectSocket();
       clearAuth();
+      queryClient.clear();
     });
-  }, [clearAuth]);
+  }, [clearAuth, queryClient]);
 
   return children;
 }

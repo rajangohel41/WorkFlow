@@ -100,7 +100,7 @@ export default function AcceptInvitePage() {
           </p>
           {!success && (
             <Button
-              className="button button-primary"
+              className="btn btn-primary"
               style={{ width: "100%", justifyContent: "center" }}
               disabled={loading}
               onClick={handleAccept}
@@ -117,7 +117,7 @@ export default function AcceptInvitePage() {
           <Link
             to="/login"
             state={{ from: `/invite/${token}` }}
-            className="button button-primary"
+            className="btn btn-primary"
             style={{ display: "block", textAlign: "center", textDecoration: "none" }}
           >
             Sign in to Accept

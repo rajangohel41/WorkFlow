@@ -46,8 +46,10 @@ export const env = {
   jwtAccessExpires: process.env.JWT_ACCESS_EXPIRES || "15m",
   jwtRefreshExpires: process.env.JWT_REFRESH_EXPIRES || "7d",
   enablePasswordRecovery:
-    Boolean(process.env.RESEND_API_KEY) ||
-    process.env.ENABLE_PASSWORD_RECOVERY === "true",
+    process.env.ENABLE_PASSWORD_RECOVERY === "false"
+      ? false
+      : Boolean(process.env.RESEND_API_KEY) ||
+        process.env.ENABLE_PASSWORD_RECOVERY === "true",
   resendApiKey: process.env.RESEND_API_KEY || "",
   emailFrom: process.env.EMAIL_FROM || "WorkFlow <onboarding@resend.dev>",
   appUrl:
@@ -58,18 +60,25 @@ export const env = {
 }
 
 if (process.env.NODE_ENV === "production") {
+  const accessSecret = process.env.JWT_ACCESS_SECRET
+  const refreshSecret = process.env.JWT_REFRESH_SECRET
   if (
-    !process.env.JWT_ACCESS_SECRET ||
-    process.env.JWT_ACCESS_SECRET === "dev-access-secret-change-in-production" ||
-    !process.env.JWT_REFRESH_SECRET ||
-    process.env.JWT_REFRESH_SECRET === "dev-refresh-secret-change-in-production"
+    !accessSecret ||
+    accessSecret === "dev-access-secret-change-in-production" ||
+    accessSecret.length < 32 ||
+    !refreshSecret ||
+    refreshSecret === "dev-refresh-secret-change-in-production" ||
+    refreshSecret.length < 32 ||
+    accessSecret === refreshSecret
   ) {
-    console.warn("[SECURITY WARNING] Default development JWT secrets detected in production! Set JWT_ACCESS_SECRET and JWT_REFRESH_SECRET.")
+    throw new Error(
+      "[SECURITY FATAL] JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be set, distinct, non-default, and at least 32 characters in production.",
+    )
   }
 }
 
 const isProd = process.env.NODE_ENV === "production"
-const cookieSameSite = process.env.COOKIE_SAME_SITE || "lax"
+const cookieSameSite = (process.env.COOKIE_SAME_SITE || "lax").toLowerCase()
 const cookieSecure = isProd || cookieSameSite === "none" || process.env.COOKIE_SECURE === "true"
 
 export const cookieOptions = {

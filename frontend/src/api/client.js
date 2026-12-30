@@ -136,11 +136,23 @@ async function performRefresh() {
   return refreshPromise
 }
 
+const PUBLIC_AUTH_PATHS = new Set([
+  "/auth/logout",
+  "/auth/login",
+  "/auth/register",
+  "/auth/google",
+  "/auth/forgot-password",
+  "/auth/reset-password",
+])
+
 export async function apiRequest(path, options = {}) {
-  if (isLoggingOut && path !== "/auth/logout") {
+  if (isLoggingOut && !PUBLIC_AUTH_PATHS.has(path)) {
     const error = new Error("Logged out")
     error.status = 401
     throw error
+  }
+  if (isLoggingOut && (path === "/auth/login" || path === "/auth/register" || path === "/auth/google")) {
+    isLoggingOut = false
   }
 
   const requestAuthToken = authToken
@@ -166,7 +178,13 @@ export async function apiRequest(path, options = {}) {
   })
 
   if (response.status === 401 && !options._retry && !isLoggingOut) {
-    if (path === "/auth/login" || path === "/auth/refresh" || path === "/auth/logout") {
+    if (
+      path === "/auth/login" ||
+      path === "/auth/register" ||
+      path === "/auth/google" ||
+      path === "/auth/refresh" ||
+      path === "/auth/logout"
+    ) {
       return parseResponse(response)
     }
     try {

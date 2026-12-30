@@ -1,5 +1,6 @@
 import path from "node:path"
 import fs from "node:fs"
+import crypto from "node:crypto"
 import { Readable } from "node:stream"
 import { put, del, get, head } from "@vercel/blob"
 
@@ -31,7 +32,9 @@ export async function storeAttachment({ originalname, buffer, filename: diskFile
     .basename(originalname, ext)
     .replace(/[^a-zA-Z0-9_-]/g, "_")
     .slice(0, 50)
-  const uniqueName = diskFilename || `${Date.now()}-${Math.round(Math.random() * 1e9)}-${sanitizedBase}${ext}`
+  const uniqueName = diskFilename
+    ? path.basename(diskFilename)
+    : `${Date.now()}-${crypto.randomUUID()}-${sanitizedBase}${ext}`
 
   if (isBlobStorageConfigured() && buffer) {
     const blob = await put(uniqueName, buffer, {
@@ -52,7 +55,11 @@ export async function storeAttachment({ originalname, buffer, filename: diskFile
     if (!fs.existsSync(uploadDirectory)) {
       fs.mkdirSync(uploadDirectory, { recursive: true })
     }
-    const localPath = path.resolve(uploadDirectory, uniqueName)
+    const uploadRoot = path.resolve(uploadDirectory)
+    const localPath = path.resolve(uploadRoot, path.basename(uniqueName))
+    if (!localPath.startsWith(uploadRoot + path.sep)) {
+      throw new Error("Invalid upload destination path")
+    }
     fs.writeFileSync(localPath, buffer)
   }
 
@@ -98,6 +105,17 @@ export async function streamPrivateBlob(blobUrl, res, attachment = {}) {
     }
 
     const nodeStream = Readable.fromWeb(result.stream)
+    nodeStream.on("error", (streamErr) => {
+      console.error("[Storage] Stream error:", streamErr.message)
+      if (!res.headersSent) {
+        res.status(500).json({ message: "Failed to stream attachment" })
+      } else {
+        res.destroy(streamErr)
+      }
+    })
+    res.on("close", () => {
+      if (!nodeStream.destroyed) nodeStream.destroy()
+    })
     nodeStream.pipe(res)
     return true
   } catch (err) {

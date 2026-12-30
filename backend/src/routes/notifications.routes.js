@@ -13,7 +13,23 @@ router.use(requireAuth)
 async function resolveOrgFilter(req, res) {
   const rawOrgId = req.headers["x-organization-id"] || req.cookies?.organizationId
   if (!rawOrgId || rawOrgId === "null") {
-    return { filter: { userId: req.user._id }, ok: true }
+    const activeMemberships = await OrganizationMember.find({
+      userId: req.user._id,
+      status: "Active",
+    })
+      .select("organizationId")
+      .lean()
+    const activeOrgIds = activeMemberships.map((m) => m.organizationId)
+    return {
+      filter: {
+        userId: req.user._id,
+        $or: [
+          ...(activeOrgIds.length ? [{ organizationId: { $in: activeOrgIds } }] : []),
+          { entityType: "invitation" },
+        ],
+      },
+      ok: true,
+    }
   }
   if (!mongoose.isValidObjectId(rawOrgId)) {
     res.status(400).json({ message: "Invalid organization ID format" })
@@ -84,7 +100,10 @@ router.patch("/:id/read", async (req, res, next) => {
       ...filter,
     })
     if (!notification) return res.status(404).json({ message: "Not found" })
-    notification.unread = req.body.unread ?? false
+    if (req.body?.unread !== undefined && typeof req.body.unread !== "boolean") {
+      return res.status(422).json({ message: "unread must be a boolean" })
+    }
+    notification.unread = req.body?.unread ?? false
     await notification.save()
 
     const unreadCount = await Notification.countDocuments({

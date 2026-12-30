@@ -20,6 +20,7 @@ import {
   ProgressBar,
 } from "../../components/ui/index.jsx";
 import { getTaskStatusPermission } from "../../utils/taskPermissions.js";
+import { safeUrl } from "../../utils/safeUrl.js";
 
 function TabState({ loading, error, message, onRetry, children }) {
   if (loading)
@@ -114,7 +115,11 @@ export function ProjectListPage() {
                   </Button>
                 <Button
                   variant="ghost"
-                  onClick={() => deleteTask.mutate(task.id)}
+                  onClick={() => {
+                    if (window.confirm(`Delete "${task.title}"?`)) {
+                      deleteTask.mutate(task.id);
+                    }
+                  }}
                 >
                   Delete
                 </Button>
@@ -427,7 +432,7 @@ export function ProjectFilesPage() {
               <button
                 key={file.id}
                 onClick={() =>
-                  window.open(file.url, "_blank", "noopener,noreferrer")
+                  window.open(safeUrl(file.url), "_blank", "noopener,noreferrer")
                 }
               >
                 <Files size={20} />

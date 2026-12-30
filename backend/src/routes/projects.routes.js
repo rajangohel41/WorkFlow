@@ -11,6 +11,7 @@ import { serializeProject, serializeActivity } from "../services/serializers.js"
 import { User } from "../models/User.js"
 import { Milestone } from "../models/Milestone.js"
 import { Comment } from "../models/Comment.js"
+import { CalendarEvent } from "../models/CalendarEvent.js"
 import { emitOrgEvent, createNotification } from "../services/notify.js"
 import { removeAttachment } from "../services/storage.js"
 
@@ -57,7 +58,7 @@ router.get("/", async (req, res, next) => {
     const skip = (safePage - 1) * safeLimit
     const [projects, total] = await Promise.all([
       Project.find(filter)
-        .sort(sortMap[sort] || sortMap.updated)
+        .sort(Object.hasOwn(sortMap, sort) ? sortMap[sort] : sortMap.updated)
         .skip(skip)
         .limit(safeLimit)
         .lean(),
@@ -224,9 +225,12 @@ router.delete("/:projectId", requireRole("Owner", "Admin"), async (req, res, nex
     })
     await Activity.deleteMany({ organizationId: orgId, projectId: project._id })
     await Milestone.deleteMany({ organizationId: orgId, projectId: project._id })
+    await CalendarEvent.deleteMany({ organizationId: orgId, projectId: project._id })
     await Task.deleteMany({ organizationId: orgId, projectId: project._id })
     await project.deleteOne()
     await Promise.allSettled(attachmentsToRemove.map((att) => removeAttachment(att)))
+    const io = req.app.get("io")
+    emitOrgEvent(io, orgId.toString(), "project.updated", { id: project.slug, deleted: true })
     res.json({ success: true })
   } catch (error) {
     next(error)
@@ -238,15 +242,18 @@ router.post("/:projectId/favorite", async (req, res, next) => {
     const project = await Project.findOne(
       findProjectQuery(req.organization._id, req.params.projectId),
     )
+      .select("_id favoriteBy")
+      .lean()
     if (!project) return res.status(404).json({ message: "Project not found" })
     const userId = req.user._id
-    const index = project.favoriteBy.findIndex(
+    const isFav = (project.favoriteBy || []).some(
       (id) => id.toString() === userId.toString(),
     )
-    if (index >= 0) project.favoriteBy.splice(index, 1)
-    else project.favoriteBy.push(userId)
-    await project.save()
-    res.json({ favorite: index < 0 })
+    const update = isFav
+      ? { $pull: { favoriteBy: userId } }
+      : { $addToSet: { favoriteBy: userId } }
+    await Project.updateOne({ _id: project._id }, update, { timestamps: false })
+    res.json({ favorite: !isFav })
   } catch (error) {
     next(error)
   }
@@ -267,6 +274,8 @@ router.get("/:projectId/activity", async (req, res, next) => {
     const actors = await User.find({
       _id: { $in: activities.map((a) => a.actorId).filter(Boolean) },
     })
+      .select("name email avatarUrl")
+      .lean()
     const actorMap = Object.fromEntries(
       actors.map((u) => [u._id.toString(), u]),
     )
@@ -398,9 +407,19 @@ router.get("/:projectId/members", async (req, res, next) => {
       findProjectQuery(req.organization._id, req.params.projectId),
     )
     if (!project) return res.status(404).json({ message: "Project not found" })
-    const users = await User.find({
-      _id: { $in: project.memberIds || [] },
-    }).select("name email avatarUrl title")
+    const activeMembers = await OrganizationMember.find({
+      organizationId: req.organization._id,
+      userId: { $in: project.memberIds || [] },
+      status: "Active",
+    })
+      .select("userId")
+      .lean()
+    const activeIds = activeMembers.map((m) => m.userId)
+    const users = activeIds.length
+      ? await User.find({ _id: { $in: activeIds } })
+          .select("name email avatarUrl title")
+          .lean()
+      : []
     res.json({
       members: users.map((u) => ({
         id: u._id.toString(),
@@ -505,6 +524,9 @@ router.delete("/:projectId/members/:userId", requireRole("Owner", "Admin", "Mana
     if (!project) return res.status(404).json({ message: "Project not found" })
 
     const { userId } = req.params
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({ message: "Invalid user ID" })
+    }
     project.memberIds = (project.memberIds || []).filter(
       (id) => id.toString() !== userId,
     )

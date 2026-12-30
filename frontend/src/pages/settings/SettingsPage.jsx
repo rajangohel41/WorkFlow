@@ -15,7 +15,10 @@ import {
 } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAppStore } from "../../store/useAppStore.js";
+import { notifyLogout, setOrganizationId } from "../../api/client.js";
+import { disconnectSocket } from "../../hooks/useSocket.js";
 import {
   Avatar,
   Badge,
@@ -287,6 +290,7 @@ function Notifications() {
 
 function Security() {
   const { addToast, clearAuth } = useAppStore();
+  const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -295,11 +299,23 @@ function Security() {
   const [revoking, setRevoking] = useState(false);
   const [error, setError] = useState("");
 
+  const closePasswordModal = () => {
+    setModalOpen(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setError("");
+  };
+
   const handleRevokeAllSessions = async () => {
     try {
       setRevoking(true);
       await authService.logoutAll();
+      notifyLogout();
+      setOrganizationId(null);
+      disconnectSocket();
       clearAuth();
+      queryClient.clear();
       addToast("All active sessions revoked. Please sign in again.", "info");
       window.location.href = "/login";
     } catch (err) {
@@ -382,7 +398,7 @@ function Security() {
       </div>
 
       {modalOpen && (
-        <Modal title="Change password" onClose={() => setModalOpen(false)}>
+        <Modal title="Change password" onClose={closePasswordModal}>
           <form className="modal-form" onSubmit={handleChangePassword}>
             <Field label="Current password">
               <PasswordInput
@@ -419,7 +435,7 @@ function Security() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setModalOpen(false)}
+                onClick={closePasswordModal}
               >
                 Cancel
               </Button>
@@ -470,27 +486,27 @@ function Appearance() {
           ["Light", Sun],
           ["Dark", Moon],
           ["System", Monitor],
-        ].map(([name, Icon]) => (
-          <button
-            className={
-              (dark && name === "Dark") || (!dark && name === "Light")
-                ? "selected"
-                : ""
-            }
-            onClick={() => setTheme(name.toLowerCase())}
-            key={name}
-          >
-            <span>
-              <Icon size={22} />
-            </span>
-            <strong>{name}</strong>
-            {((dark && name === "Dark") || (!dark && name === "Light")) && (
-              <i>
-                <Check size={13} />
-              </i>
-            )}
-          </button>
-        ))}
+        ].map(([name, Icon]) => {
+          const activeMode = themeMode || (dark ? "dark" : "light");
+          const isSelected = activeMode === name.toLowerCase();
+          return (
+            <button
+              className={isSelected ? "selected" : ""}
+              onClick={() => setTheme(name.toLowerCase())}
+              key={name}
+            >
+              <span>
+                <Icon size={22} />
+              </span>
+              <strong>{name}</strong>
+              {isSelected && (
+                <i>
+                  <Check size={13} />
+                </i>
+              )}
+            </button>
+          );
+        })}
       </div>
       <Save onSave={() => addToast("Appearance preference saved")} />
     </SettingsSection>

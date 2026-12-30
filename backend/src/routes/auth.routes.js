@@ -35,10 +35,11 @@ function setAuthCookies(res, userId, tokenVersion = 0) {
 router.post("/register", async (req, res, next) => {
   try {
     const { name, email, password } = req.body
-    if (!name || !email || !password || !isStrongPassword(password)) {
+    const trimmedName = typeof name === "string" ? name.trim() : ""
+    if (!trimmedName || trimmedName.length > 100 || !email || !password || !isStrongPassword(password)) {
       return res.status(422).json({
         message:
-          "Password must be at least 8 characters and include uppercase, lowercase, a number, and a symbol.",
+          "Name (1-100 chars), valid email, and a strong password (8+ chars with uppercase, lowercase, number, and symbol) are required.",
       })
     }
 
@@ -139,10 +140,11 @@ router.post("/google", async (req, res, next) => {
     const normalizedEmail = payload.email.toLowerCase().trim()
     const googleId = String(payload.sub)
 
-    // Check if user exists by email or googleId
-    let user = await User.findOne({
-      $or: [{ email: normalizedEmail }, { googleId }],
-    }).select("+passwordHash")
+    // Check if user exists by googleId first, then by email
+    let user = await User.findOne({ googleId }).select("+passwordHash")
+    if (!user) {
+      user = await User.findOne({ email: normalizedEmail }).select("+passwordHash")
+    }
 
     if (user) {
       // 1. Google account is already linked to this user
@@ -171,7 +173,7 @@ router.post("/google", async (req, res, next) => {
 
       // 2. User exists by email, but googleId is not linked (password account exists)
       // Secure account linking requirement: Never silently take over existing account!
-      if (!password) {
+      if (!password || typeof password !== "string") {
         return res.status(409).json({
           linkRequired: true,
           email: user.email,
@@ -259,6 +261,14 @@ router.post("/google/link", requireAuth, async (req, res, next) => {
     }
 
     const user = await User.findById(req.user._id)
+    if (!user) {
+      return res.status(404).json({ message: "User not found" })
+    }
+    if (user.googleId && user.googleId !== googleId) {
+      return res.status(409).json({
+        message: "Your account is already linked to a different Google account.",
+      })
+    }
     user.googleId = googleId
     if (!user.avatarUrl && payload.picture) {
       user.avatarUrl = payload.picture
@@ -306,13 +316,7 @@ router.post("/logout", async (req, res) => {
       await User.findByIdAndUpdate(userId, { $inc: { tokenVersion: 1 } })
       const io = req.app.get("io")
       if (io) {
-        const userRoom = io.sockets.adapter.rooms.get(`user:${userId.toString()}`)
-        if (userRoom) {
-          for (const socketId of Array.from(userRoom)) {
-            const s = io.sockets.sockets.get(socketId)
-            if (s) s.disconnect(true)
-          }
-        }
+        io.in(`user:${userId.toString()}`).disconnectSockets(true)
       }
     }
   } catch (err) {
@@ -329,13 +333,7 @@ router.post("/logout-all", requireAuth, async (req, res, next) => {
     await User.findByIdAndUpdate(req.user._id, { $inc: { tokenVersion: 1 } })
     const io = req.app.get("io")
     if (io) {
-      const userRoom = io.sockets.adapter.rooms.get(`user:${req.user._id.toString()}`)
-      if (userRoom) {
-        for (const socketId of Array.from(userRoom)) {
-          const s = io.sockets.sockets.get(socketId)
-          if (s) s.disconnect(true)
-        }
-      }
+      io.in(`user:${req.user._id.toString()}`).disconnectSockets(true)
     }
     res.clearCookie("accessToken", cookieOptions)
     res.clearCookie("refreshToken", cookieOptions)
@@ -352,13 +350,15 @@ router.get("/me", requireAuth, async (req, res, next) => {
       userId: req.user._id,
       status: "Active",
     }).populate("organizationId")
-    const organizations = memberships.map((m) => ({
-      id: m.organizationId._id.toString(),
-      name: m.organizationId.name,
-      slug: m.organizationId.slug,
-      role: m.role,
-      plan: m.organizationId.plan,
-    }))
+    const organizations = memberships
+      .filter((m) => m.organizationId)
+      .map((m) => ({
+        id: m.organizationId._id.toString(),
+        name: m.organizationId.name,
+        slug: m.organizationId.slug,
+        role: m.role,
+        plan: m.organizationId.plan,
+      }))
     res.json({
       user: serializeUser(req.user),
       organizations,
@@ -373,9 +373,12 @@ router.post("/refresh", async (req, res, next) => {
     const token = req.cookies?.refreshToken || req.body?.refreshToken
     if (!token) return res.status(401).json({ message: "Refresh required" })
     const payload = verifyRefreshToken(token)
+    if (payload.type !== "refresh") {
+      return res.status(401).json({ message: "Invalid refresh token" })
+    }
     const user = await User.findById(payload.sub)
     if (!user) return res.status(401).json({ message: "Invalid session" })
-    if (payload.v !== undefined && user.tokenVersion !== undefined && payload.v < user.tokenVersion) {
+    if (!Number.isInteger(payload.v) || payload.v !== (user.tokenVersion || 0)) {
       res.clearCookie("accessToken", cookieOptions)
       res.clearCookie("refreshToken", cookieOptions)
       return res.status(401).json({ message: "Session revoked" })
@@ -479,13 +482,7 @@ router.post("/reset-password", async (req, res, next) => {
     // Sever all active sockets across devices
     const io = req.app.get("io")
     if (io) {
-      const userRoom = io.sockets.adapter.rooms.get(`user:${user._id.toString()}`)
-      if (userRoom) {
-        for (const socketId of Array.from(userRoom)) {
-          const s = io.sockets.sockets.get(socketId)
-          if (s) s.disconnect(true)
-        }
-      }
+      io.in(`user:${user._id.toString()}`).disconnectSockets(true)
     }
 
     const { accessToken, refreshToken } = setAuthCookies(res, user._id.toString(), user.tokenVersion)
@@ -497,9 +494,12 @@ router.post("/reset-password", async (req, res, next) => {
 
 router.post("/change-password", requireAuth, async (req, res, next) => {
   try {
-    const { currentPassword, newPassword } = req.body
+    const { currentPassword, newPassword } = req.body || {}
+    if (typeof currentPassword !== "string" || !currentPassword) {
+      return res.status(403).json({ message: "Current password is incorrect" })
+    }
     const user = await User.findById(req.user._id).select("+passwordHash")
-    if (!(await user.comparePassword(currentPassword))) {
+    if (!user?.passwordHash || !(await user.comparePassword(currentPassword))) {
       return res.status(403).json({ message: "Current password is incorrect" })
     }
     if (!isStrongPassword(newPassword)) {
@@ -509,8 +509,14 @@ router.post("/change-password", requireAuth, async (req, res, next) => {
       })
     }
     user.passwordHash = await hashPassword(newPassword)
+    user.resetToken = undefined
+    user.resetExpires = undefined
     user.tokenVersion = (user.tokenVersion || 0) + 1
     await user.save()
+    const io = req.app.get("io")
+    if (io) {
+      io.in(`user:${user._id.toString()}`).disconnectSockets(true)
+    }
     const { accessToken, refreshToken } = setAuthCookies(res, user._id.toString(), user.tokenVersion)
     res.json({ success: true, accessToken, refreshToken })
   } catch (error) {

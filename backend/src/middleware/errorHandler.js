@@ -1,4 +1,7 @@
-export function errorHandler(err, _req, res, _next) {
+export function errorHandler(err, _req, res, next) {
+  if (res.headersSent) {
+    return next(err)
+  }
   if (err?.name === "ValidationError") {
     return res.status(422).json({ message: err.message })
   }
@@ -8,13 +11,13 @@ export function errorHandler(err, _req, res, _next) {
   if (err?.code === 11000) {
     return res.status(409).json({ message: "Resource already exists" })
   }
-  if (err?.name === "MulterError" || err?.message?.includes("is not allowed")) {
+  if (err?.name === "MulterError" || (err?.status === 400 && err?.message?.includes("is not allowed"))) {
     return res.status(400).json({ message: err.message })
   }
   if (process.env.NODE_ENV !== "test") {
     console.error(err)
   }
-  const status = err.status || 500
+  const status = err.status || err.statusCode || 500
   const message =
     status === 500 && process.env.NODE_ENV === "production"
       ? "Internal server error"

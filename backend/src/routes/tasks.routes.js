@@ -1,4 +1,5 @@
 import { Router } from "express"
+import crypto from "node:crypto"
 import mongoose from "mongoose"
 import multer from "multer"
 import path from "node:path"
@@ -66,7 +67,9 @@ export function validateAttachmentMetadata(filename, mimetype, size) {
 const fileFilter = (_req, file, cb) => {
   const check = validateAttachmentMetadata(file.originalname, file.mimetype, null)
   if (!check.valid) {
-    return cb(new Error(check.error))
+    const err = new Error(check.error)
+    err.status = 400
+    return cb(err)
   }
   cb(null, true)
 }
@@ -168,8 +171,19 @@ router.get("/", async (req, res, next) => {
       } else {
         pQuery.slug = projectId
       }
-      const project = await Project.findOne(pQuery)
-      if (project) filter.projectId = project._id
+      const project = await Project.findOne(pQuery).select("_id").lean()
+      if (!project) {
+        const safeLimitEmpty = Math.min(200, Math.max(1, Number(limit) || 100))
+        const safePageEmpty = Math.max(1, Number(page) || 1)
+        return res.json({
+          tasks: [],
+          page: safePageEmpty,
+          limit: safeLimitEmpty,
+          total: 0,
+          totalPages: 1,
+        })
+      }
+      filter.projectId = project._id
     }
     if (search) {
       const escapedSearch = search.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -202,10 +216,10 @@ router.get("/", async (req, res, next) => {
           assigneeMap[task.assigneeId?.toString()],
         ),
       ),
-      page: Number(page),
-      limit: Number(limit),
+      page: safePage,
+      limit: safeLimit,
       total,
-      totalPages: Math.ceil(total / Number(limit)) || 1,
+      totalPages: Math.ceil(total / safeLimit) || 1,
     })
   } catch (error) {
     next(error)
@@ -430,7 +444,29 @@ const handleBulkUpdate = async (req, res, next) => {
       return res.status(400).json({ message: "No tasks provided for bulk update" })
     }
 
-    const targetIds = items.map((it) => it.id || it.taskId || it._id).filter(Boolean)
+    if (items.length === 0) {
+      return res.status(400).json({ message: "No tasks provided for bulk update" })
+    }
+    if (items.length > 100) {
+      return res.status(422).json({ message: "Bulk update batch size cannot exceed 100 tasks" })
+    }
+    // Validate plain objects & deduplicate by task id (last entry wins)
+    const dedupMap = new Map()
+    for (const item of items) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return res.status(400).json({ message: "Invalid bulk update item" })
+      }
+      const id = item.id || item.taskId || item._id
+      if (typeof id === "string" && id.trim()) {
+        dedupMap.set(id.trim(), { ...item, id: id.trim() })
+      }
+    }
+    items = Array.from(dedupMap.values())
+    if (items.length === 0) {
+      return res.status(400).json({ message: "No valid task IDs provided for bulk update" })
+    }
+
+    const targetIds = items.map((it) => it.id)
     const query = { organizationId: req.organization._id }
     const objectIds = targetIds.filter((id) => mongoose.isValidObjectId(id))
     query.$or = [{ displayId: { $in: targetIds } }]
@@ -487,7 +523,7 @@ const handleBulkUpdate = async (req, res, next) => {
       const updated = await Task.findOneAndUpdate(
         filter,
         { $set: setFields, $inc: { version: 1 } },
-        { new: true },
+        { new: true, runValidators: true },
       )
       if (!updated) {
         return res.status(403).json({
@@ -556,11 +592,15 @@ const handleTaskUpdate = async (req, res, next) => {
       }
     }
 
+    const rawIfMatch =
+      typeof req.headers["if-match"] === "string"
+        ? req.headers["if-match"].trim().replace(/^W\//i, "").replace(/^"|"$/g, "")
+        : null
     const clientVersion =
       req.body.version !== undefined
         ? Number(req.body.version)
-        : req.headers["if-match"]
-          ? Number(req.headers["if-match"])
+        : rawIfMatch
+          ? Number(rawIfMatch)
           : null
     if (clientVersion !== null && !isNaN(clientVersion)) {
       const currentVersion = task.version || 1
@@ -713,7 +753,10 @@ const handleTaskUpdate = async (req, res, next) => {
 
     const queryCondition = { _id: task._id }
     if (clientVersion !== null && !isNaN(clientVersion)) {
-      queryCondition.version = clientVersion
+      queryCondition.version =
+        clientVersion === 1
+          ? { $in: [1, null] }
+          : clientVersion
     }
     if (isStatusChanged) {
       queryCondition.assigneeId = req.user._id
@@ -736,7 +779,7 @@ const handleTaskUpdate = async (req, res, next) => {
         $set: setFields,
         $inc: { version: 1 },
       },
-      { new: true },
+      { new: true, runValidators: true },
     )
 
     if (!updated) {
@@ -872,10 +915,14 @@ router.delete("/:taskId", requireRole("Owner", "Admin", "Manager"), async (req, 
   try {
     const ctx = await loadTaskContext(req)
     if (!ctx) return res.status(404).json({ message: "Task not found" })
-    await Comment.deleteMany({ taskId: ctx.task._id })
+    const orgId = req.organization._id
+    const attachmentsToRemove = [...(ctx.task.attachments || [])]
+    await Comment.deleteMany({ organizationId: orgId, taskId: ctx.task._id })
+    await Activity.deleteMany({ organizationId: orgId, taskId: ctx.task._id })
     await ctx.task.deleteOne()
+    await Promise.allSettled(attachmentsToRemove.map((att) => removeAttachment(att)))
     const io = req.app.get("io")
-    emitOrgEvent(io, req.organization._id.toString(), "task.deleted", {
+    emitOrgEvent(io, orgId.toString(), "task.deleted", {
       id: ctx.task.displayId,
       taskId: ctx.task.displayId,
       _id: ctx.task._id.toString(),
@@ -988,13 +1035,17 @@ router.post("/:taskId/comments", requireRole("Owner", "Admin", "Manager", "Membe
   }
 })
 
-router.delete("/:taskId/comments/:commentId", async (req, res, next) => {
+router.delete("/:taskId/comments/:commentId", requireRole("Owner", "Admin", "Manager", "Member"), async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.commentId)) {
+      return res.status(400).json({ message: "Invalid comment ID" })
+    }
     const ctx = await loadTaskContext(req)
     if (!ctx) return res.status(404).json({ message: "Task not found" })
     const comment = await Comment.findOne({
       _id: req.params.commentId,
       taskId: ctx.task._id,
+      organizationId: req.organization._id,
     })
     if (!comment) return res.status(404).json({ message: "Comment not found" })
     if (
@@ -1004,16 +1055,12 @@ router.delete("/:taskId/comments/:commentId", async (req, res, next) => {
       return res.status(403).json({ message: "Not permitted to delete this comment" })
     }
     await comment.deleteOne()
-    const updatedTask = await Task.findByIdAndUpdate(
-      ctx.task._id,
+    const updatedTask = await Task.findOneAndUpdate(
+      { _id: ctx.task._id, commentCount: { $gt: 0 } },
       { $inc: { commentCount: -1 } },
       { new: true },
     )
-    if (updatedTask.commentCount < 0) {
-      await Task.findByIdAndUpdate(ctx.task._id, { commentCount: 0 })
-      updatedTask.commentCount = 0
-    }
-    ctx.task.commentCount = updatedTask.commentCount
+    ctx.task.commentCount = updatedTask ? updatedTask.commentCount : 0
     const io = req.app.get("io")
     emitOrgEvent(io, req.organization._id.toString(), "comment.deleted", {
       taskId: ctx.task.displayId,
@@ -1040,6 +1087,12 @@ router.post(
       if (!ctx) return res.status(404).json({ message: "Task not found" })
 
       const { filename, mimeType, size } = req.body || {}
+      if (!mimeType || typeof mimeType !== "string") {
+        return res.status(422).json({ message: "mimeType is required" })
+      }
+      if (typeof size !== "number" || !Number.isFinite(size) || size <= 0) {
+        return res.status(422).json({ message: "A valid positive file size is required" })
+      }
       const validation = validateAttachmentMetadata(filename, mimeType, size)
       if (!validation.valid) {
         return res.status(422).json({ message: validation.error })
@@ -1050,7 +1103,7 @@ router.post(
         .basename(filename, ext)
         .replace(/[^a-zA-Z0-9_-]/g, "_")
         .slice(0, 50)
-      const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1e9)}-${sanitizedBase}${ext}`
+      const uniqueName = `${Date.now()}-${crypto.randomUUID()}-${sanitizedBase}${ext}`
       const destinationPathname = `orgs/${req.organization._id}/tasks/${ctx.task._id}/${uniqueName}`
 
       if (isBlobStorageConfigured()) {
@@ -1058,6 +1111,7 @@ router.post(
           token: process.env.BLOB_READ_WRITE_TOKEN,
           pathname: destinationPathname,
           access: "private",
+          allowedContentTypes: [...ALLOWED_MIME_TYPES],
           maximumSizeInBytes: MAX_ATTACHMENT_SIZE,
           validUntil: Date.now() + 15 * 60 * 1000,
         })
@@ -1094,6 +1148,7 @@ router.post(
   requireRole("Owner", "Admin", "Manager", "Member"),
   async (req, res, next) => {
     const { name, blobUrl, size, mimeType, pathname } = req.body || {}
+    let verifiedOwnedBlobUrl = null
     try {
       const ctx = await loadTaskContext(req)
       if (!ctx) return res.status(404).json({ message: "Task not found" })
@@ -1106,9 +1161,12 @@ router.post(
         return res.status(422).json({ message: "blobUrl is required" })
       }
 
-      // Validate destination pathname strictly belongs to this org and task
+      // Validate caller-supplied pathname format early
       const expectedPrefix = `orgs/${req.organization._id}/tasks/${ctx.task._id}/`
-      if (pathname && !pathname.startsWith(expectedPrefix)) {
+      const ownedPathPattern = new RegExp(
+        `^orgs/${req.organization._id}/tasks/${ctx.task._id}/[a-zA-Z0-9._-]+$`,
+      )
+      if (pathname !== undefined && (typeof pathname !== "string" || !ownedPathPattern.test(pathname))) {
         return res.status(403).json({ message: "Invalid storage destination pathname" })
       }
 
@@ -1116,38 +1174,61 @@ router.post(
       let blobMeta
       try {
         blobMeta = await verifyBlob(blobUrl)
-      } catch (err) {
-        return res.status(404).json({ message: "Uploaded blob not found in storage: " + err.message })
+      } catch {
+        return res.status(404).json({ message: "Uploaded blob not found in storage" })
       }
 
       if (!blobMeta) {
         return res.status(404).json({ message: "Uploaded blob not found in storage" })
       }
 
-      if (blobMeta.size > MAX_ATTACHMENT_SIZE) {
+      // STRICT TENANT OWNERSHIP CHECK: always validate the authoritative blobMeta.pathname
+      if (
+        typeof blobMeta.pathname !== "string" ||
+        !blobMeta.pathname.startsWith(expectedPrefix) ||
+        !ownedPathPattern.test(blobMeta.pathname)
+      ) {
+        return res.status(403).json({ message: "Blob does not belong to this organization or task" })
+      }
+      verifiedOwnedBlobUrl = blobMeta.url || blobUrl
+
+      const metaCheck = validateAttachmentMetadata(
+        blobMeta.pathname,
+        blobMeta.contentType,
+        blobMeta.size,
+      )
+      if (!metaCheck.valid) {
         try {
-          await del(blobUrl, { token: process.env.BLOB_READ_WRITE_TOKEN })
+          await del(verifiedOwnedBlobUrl, { token: process.env.BLOB_READ_WRITE_TOKEN })
         } catch {}
-        return res.status(422).json({ message: "Uploaded file exceeds 10 MB limit" })
+        return res.status(422).json({ message: metaCheck.error })
       }
 
-      const uniqueName = path.basename(blobMeta.pathname || pathname || blobUrl)
+      const uniqueName = path.basename(blobMeta.pathname)
+      const safeName = typeof name === "string" && name.trim() ? name.trim().slice(0, 200) : uniqueName
       const attachment = {
-        name: name || uniqueName,
+        name: safeName,
         url: `/uploads/${uniqueName}`,
-        blobUrl: blobMeta.url || blobUrl,
+        blobUrl: verifiedOwnedBlobUrl,
         size: blobMeta.size || size,
         mimeType: blobMeta.contentType || mimeType || "application/octet-stream",
         uploadedBy: req.user._id,
       }
 
-      ctx.task.attachments = ctx.task.attachments || []
-      ctx.task.attachments.push(attachment)
-      ctx.task.fileCount = ctx.task.attachments.length
-      await ctx.task.save()
+      const updatedTask = await Task.findByIdAndUpdate(
+        ctx.task._id,
+        {
+          $push: { attachments: attachment },
+          $inc: { fileCount: 1 },
+        },
+        { new: true },
+      )
+      ctx.task = updatedTask
 
       await Activity.create({
         organizationId: req.organization._id,
+        projectId: ctx.task.projectId,
+        taskId: ctx.task._id,
         actorId: req.user._id,
         text: "attached a file to",
         target: ctx.task.title,
@@ -1158,9 +1239,9 @@ router.post(
       })
       res.status(201).json(await fullTaskPayload(ctx.task, ctx.project))
     } catch (error) {
-      if (blobUrl && isBlobStorageConfigured()) {
+      if (verifiedOwnedBlobUrl && isBlobStorageConfigured()) {
         try {
-          await del(blobUrl, { token: process.env.BLOB_READ_WRITE_TOKEN })
+          await del(verifiedOwnedBlobUrl, { token: process.env.BLOB_READ_WRITE_TOKEN })
         } catch {}
       }
       next(error)
@@ -1173,10 +1254,14 @@ router.post(
   requireRole("Owner", "Admin", "Manager", "Member"),
   upload.single("file"),
   async (req, res, next) => {
-
     try {
       const ctx = await loadTaskContext(req)
-      if (!ctx) return res.status(404).json({ message: "Task not found" })
+      if (!ctx) {
+        if (req.file?.path) {
+          fs.promises.unlink(req.file.path).catch(() => {})
+        }
+        return res.status(404).json({ message: "Task not found" })
+      }
       if (!req.file) return res.status(422).json({ message: "No file uploaded" })
 
       const stored = await storeAttachment({
@@ -1195,13 +1280,20 @@ router.post(
         mimeType: stored.mimeType,
         uploadedBy: req.user._id,
       }
-      ctx.task.attachments = ctx.task.attachments || []
-      ctx.task.attachments.push(attachment)
-      ctx.task.fileCount = ctx.task.attachments.length
-      await ctx.task.save()
+      const updatedTask = await Task.findByIdAndUpdate(
+        ctx.task._id,
+        {
+          $push: { attachments: attachment },
+          $inc: { fileCount: 1 },
+        },
+        { new: true },
+      )
+      ctx.task = updatedTask
 
       await Activity.create({
         organizationId: req.organization._id,
+        projectId: ctx.task.projectId,
+        taskId: ctx.task._id,
         actorId: req.user._id,
         text: "attached a file to",
         target: ctx.task.title,
@@ -1212,13 +1304,19 @@ router.post(
       })
       res.status(201).json(await fullTaskPayload(ctx.task, ctx.project))
     } catch (error) {
+      if (req.file?.path) {
+        fs.promises.unlink(req.file.path).catch(() => {})
+      }
       next(error)
     }
   },
 )
 
-router.delete("/:taskId/attachments/:attachmentId", async (req, res, next) => {
+router.delete("/:taskId/attachments/:attachmentId", requireRole("Owner", "Admin", "Manager", "Member"), async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.attachmentId)) {
+      return res.status(400).json({ message: "Invalid attachment ID" })
+    }
     const ctx = await loadTaskContext(req)
     if (!ctx) return res.status(404).json({ message: "Task not found" })
     const attachment = (ctx.task.attachments || []).find(
@@ -1233,13 +1331,25 @@ router.delete("/:taskId/attachments/:attachmentId", async (req, res, next) => {
       return res.status(403).json({ message: "Not permitted to delete this attachment" })
     }
 
-    await removeAttachment(attachment)
-
-    ctx.task.attachments = (ctx.task.attachments || []).filter(
-      (a) => a._id.toString() !== req.params.attachmentId,
+    // DB update FIRST so a failed storage delete never leaves a dangling reference
+    const updatedTask = await Task.findOneAndUpdate(
+      { _id: ctx.task._id, "attachments._id": attachment._id },
+      {
+        $pull: { attachments: { _id: attachment._id } },
+        $inc: { fileCount: -1 },
+      },
+      { new: true },
     )
-    ctx.task.fileCount = ctx.task.attachments.length
-    await ctx.task.save()
+    if (!updatedTask) {
+      return res.status(404).json({ message: "Attachment not found" })
+    }
+    if (updatedTask.fileCount < 0) {
+      updatedTask.fileCount = updatedTask.attachments.length
+      await Task.updateOne({ _id: updatedTask._id }, { $set: { fileCount: updatedTask.fileCount } })
+    }
+    ctx.task = updatedTask
+
+    await removeAttachment(attachment)
     res.json(await fullTaskPayload(ctx.task, ctx.project))
   } catch (error) {
     next(error)

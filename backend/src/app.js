@@ -46,9 +46,14 @@ if (Array.isArray(env.allowedOrigins)) {
 }
 
 // Scoped preview origin regex: requires explicit pattern in production; no wildcard *.vercel.app permitted
-const vercelPreviewRegex = env.vercelPreviewPattern
-  ? new RegExp(env.vercelPreviewPattern)
-  : null
+let vercelPreviewRegex = null
+if (env.vercelPreviewPattern) {
+  try {
+    vercelPreviewRegex = new RegExp(env.vercelPreviewPattern)
+  } catch (err) {
+    console.warn("[CORS] Invalid VERCEL_PREVIEW_PATTERN ignored:", err.message)
+  }
+}
 
 export const corsOriginHandler = (origin, callback) => {
   if (!origin) return callback(null, true)
@@ -68,7 +73,9 @@ export const corsOriginHandler = (origin, callback) => {
     return callback(null, true)
   }
 
-  callback(new Error("CORS policy does not allow access from this origin"))
+  const corsError = new Error("CORS policy does not allow access from this origin")
+  corsError.status = 403
+  callback(corsError)
 }
 
 
@@ -88,8 +95,11 @@ app.use(cookieParser())
 app.use(compression({ threshold: 1024 }))
 app.use(sanitizeMiddleware)
 
-// Ensure MongoDB connection is initialized before handling requests (crucial for serverless environments)
-app.use(async (_req, _res, next) => {
+// Ensure MongoDB connection is initialized before handling API requests (crucial for serverless environments)
+app.use(async (req, _res, next) => {
+  if (req.path === "/health" || req.path === "/api/v1/health" || req.path === "/") {
+    return next()
+  }
   try {
     await connectDb()
     next()
@@ -169,6 +179,8 @@ app.get("/uploads/:filename", requireAuth, async (req, res, next) => {
 const api = express.Router()
 api.use("/auth/login", authLimiter)
 api.use("/auth/register", authLimiter)
+api.use("/auth/refresh", authLimiter)
+api.use("/auth/change-password", authLimiter)
 api.use("/auth/google", authLimiter)
 api.use("/auth/google/link", authLimiter)
 api.use("/auth/forgot-password", authLimiter)

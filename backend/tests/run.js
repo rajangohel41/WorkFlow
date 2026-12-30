@@ -25,6 +25,7 @@ const suites = [
   "google_auth.test.js",
   "auth_logout_persistence.test.js",
   "qa_pass_regression.test.js",
+  "alpha_audit_regression.test.js",
 ]
 
 

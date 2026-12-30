@@ -20,7 +20,7 @@ export async function requireAuth(req, res, next) {
     if (!user) {
       return res.status(401).json({ message: "Invalid session" })
     }
-    if (payload.v !== undefined && user.tokenVersion !== undefined && payload.v < user.tokenVersion) {
+    if (!Number.isInteger(payload.v) || payload.v !== (user.tokenVersion || 0)) {
       return res.status(401).json({ message: "Session revoked" })
     }
     req.user = user
@@ -58,7 +58,7 @@ export async function requireOrganization(req, res, next) {
 
 export function requireRole(...roles) {
   return (req, res, next) => {
-    if (!roles.includes(req.membership.role)) {
+    if (!roles.includes(req.membership?.role)) {
       return res.status(403).json({ message: "Insufficient permissions" })
     }
     next()
