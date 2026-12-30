@@ -39,7 +39,7 @@ const notificationSchema = new mongoose.Schema(
 )
 
 // Ensure recipientId and message are populated from userId/meta if not provided
-notificationSchema.pre("save", function (next) {
+notificationSchema.pre("save", function () {
   if (!this.recipientId && this.userId) {
     this.recipientId = this.userId
   }
@@ -49,7 +49,6 @@ notificationSchema.pre("save", function (next) {
   if (!this.type && this.entityType) {
     this.type = this.entityType
   }
-  next()
 })
 
 // Compound query index for fetching a user's notifications in order

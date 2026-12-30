@@ -35,11 +35,10 @@ const userSchema = new mongoose.Schema(
   { timestamps: true },
 )
 
-userSchema.pre("save", function normalizeEmail(next) {
+userSchema.pre("save", function normalizeEmail() {
   if (this.email) {
     this.email = this.email.toLowerCase().trim()
   }
-  next()
 })
 
 userSchema.methods.comparePassword = function comparePassword(password) {
