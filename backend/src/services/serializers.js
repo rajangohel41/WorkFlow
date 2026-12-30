@@ -30,8 +30,15 @@ export function serializeMember(user, membership, projectCount = 0) {
 }
 
 export async function serializeProject(project, tasks = [], userId) {
-  const total = tasks.length
-  const done = tasks.filter((t) => t.status === "Done").length
+  const isSummary =
+    tasks &&
+    !Array.isArray(tasks) &&
+    typeof tasks === "object" &&
+    typeof tasks.total === "number"
+  const total = isSummary ? tasks.total : tasks.length
+  const done = isSummary
+    ? tasks.done || 0
+    : tasks.filter((t) => t.status === "Done").length
   return {
     id: project.slug,
     _id: project._id.toString(),

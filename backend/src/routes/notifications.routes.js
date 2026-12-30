@@ -1,6 +1,7 @@
 import { Router } from "express"
 import mongoose from "mongoose"
 import { Notification } from "../models/Notification.js"
+import { OrganizationMember } from "../models/Organization.js"
 import { requireAuth } from "../middleware/auth.js"
 import { serializeNotification } from "../services/serializers.js"
 import { emitUserEvent } from "../services/notify.js"
@@ -9,20 +10,42 @@ const router = Router()
 
 router.use(requireAuth)
 
+async function resolveOrgFilter(req, res) {
+  const rawOrgId = req.headers["x-organization-id"] || req.cookies?.organizationId
+  if (!rawOrgId || rawOrgId === "null") {
+    return { filter: { userId: req.user._id }, ok: true }
+  }
+  if (!mongoose.isValidObjectId(rawOrgId)) {
+    res.status(400).json({ message: "Invalid organization ID format" })
+    return { ok: false }
+  }
+  const isMember = await OrganizationMember.exists({
+    organizationId: rawOrgId,
+    userId: req.user._id,
+    status: "Active",
+  })
+  if (!isMember) {
+    res.status(403).json({ message: "Not a member of this organization" })
+    return { ok: false }
+  }
+  return {
+    filter: {
+      userId: req.user._id,
+      $or: [{ organizationId: rawOrgId }, { entityType: "invitation" }],
+    },
+    ok: true,
+  }
+}
+
 router.get("/", async (req, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1)
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50))
     const skip = (page - 1) * limit
 
-    const orgId = req.headers["x-organization-id"] || req.cookies?.organizationId
-    const filter = { userId: req.user._id }
-    if (orgId && orgId !== "null") {
-      filter.$or = [
-        { organizationId: orgId },
-        { entityType: "invitation" },
-      ]
-    }
+    const resolved = await resolveOrgFilter(req, res)
+    if (!resolved.ok) return
+    const { filter } = resolved
 
     const [notifications, total, unreadCount] = await Promise.all([
       Notification.find(filter)
@@ -52,21 +75,20 @@ router.patch("/:id/read", async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid notification ID" })
     }
-    const orgId = req.headers["x-organization-id"] || req.cookies?.organizationId
+    const resolved = await resolveOrgFilter(req, res)
+    if (!resolved.ok) return
+    const { filter } = resolved
+
     const notification = await Notification.findOne({
       _id: req.params.id,
-      userId: req.user._id,
-      ...(orgId && orgId !== "null"
-        ? { $or: [{ organizationId: orgId }, { entityType: "invitation" }] }
-        : {}),
+      ...filter,
     })
     if (!notification) return res.status(404).json({ message: "Not found" })
     notification.unread = req.body.unread ?? false
     await notification.save()
 
     const unreadCount = await Notification.countDocuments({
-      userId: req.user._id,
-      ...(orgId && orgId !== "null" ? { organizationId: orgId } : {}),
+      ...filter,
       unread: true,
     })
 
@@ -85,12 +107,10 @@ router.patch("/:id/read", async (req, res, next) => {
 
 router.post("/read-all", async (req, res, next) => {
   try {
-    const orgId = req.headers["x-organization-id"] || req.cookies?.organizationId
+    const resolved = await resolveOrgFilter(req, res)
+    if (!resolved.ok) return
     const filter = {
-      userId: req.user._id,
-      ...(orgId && orgId !== "null"
-        ? { $or: [{ organizationId: orgId }, { entityType: "invitation" }] }
-        : {}),
+      ...resolved.filter,
       unread: true,
     }
     await Notification.updateMany(

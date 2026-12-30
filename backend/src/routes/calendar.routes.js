@@ -13,15 +13,28 @@ router.use(requireAuth, requireOrganization)
 router.get("/", async (req, res, next) => {
   try {
     const [events, tasks] = await Promise.all([
-      CalendarEvent.find({ organizationId: req.organization._id }),
+      CalendarEvent.find({ organizationId: req.organization._id })
+        .sort({ day: 1 })
+        .limit(500)
+        .lean(),
       Task.find({
         organizationId: req.organization._id,
         dueDate: { $exists: true, $ne: null },
-      }).limit(200),
+      })
+        .select("displayId title dueDate projectId")
+        .sort({ dueDate: 1 })
+        .limit(200)
+        .lean(),
     ])
-    const projects = await Project.find({
-      _id: { $in: tasks.map((t) => t.projectId) },
-    })
+    const projectIds = tasks.map((t) => t.projectId).filter(Boolean)
+    const projects = projectIds.length
+      ? await Project.find({
+          organizationId: req.organization._id,
+          _id: { $in: projectIds },
+        })
+          .select("slug")
+          .lean()
+      : []
     const projectMap = Object.fromEntries(
       projects.map((p) => [p._id.toString(), p]),
     )

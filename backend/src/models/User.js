@@ -19,7 +19,7 @@ const userSchema = new mongoose.Schema(
       },
       select: false,
     },
-    googleId: { type: String, index: true, sparse: true },
+    googleId: { type: String, unique: true, sparse: true },
     title: { type: String, default: "" },
     avatarUrl: { type: String, default: "" },
     resetToken: { type: String, select: false },
