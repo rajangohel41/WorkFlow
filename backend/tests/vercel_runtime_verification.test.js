@@ -126,10 +126,32 @@ try {
   console.log("  [PASS] 1: /health and /api/v1/health respond with 200 healthy")
 
   // 2. Verify Serverless Entrypoint Structure
-  console.log("\n[TEST 2] backend/api/index.js exports server instance")
+  console.log("\n[TEST 2] backend/api/index.js exports server instance and skips sockets on Vercel")
   const apiMod = await import("../api/index.js")
   assert.ok(apiMod.default, "api/index.js must have a default export")
-  console.log("  [PASS] 2: backend/api/index.js cleanly exports server with Express and Socket.IO attached")
+  const { spawnSync } = await import("node:child_process")
+  const probeEnv = {
+    ...process.env,
+    NODE_ENV: "production",
+    VERCEL: "1",
+    JWT_ACCESS_SECRET: "a".repeat(32),
+    JWT_REFRESH_SECRET: "b".repeat(32),
+  }
+  delete probeEnv.REDIS_URL
+  delete probeEnv.REDIS_CONNECTION_STRING
+  delete probeEnv.ENABLE_SERVERLESS_SOCKETS
+  delete probeEnv.ALLOW_IN_MEMORY_SOCKETS_IN_PROD
+  const probe = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", "import * as mod from './api/index.js'; if (mod.isVercelServerless !== true || mod.app.get('io')) process.exit(2);"],
+    {
+      cwd: new URL("..", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1"),
+      env: probeEnv,
+      encoding: "utf8",
+    },
+  )
+  assert.equal(probe.status, 0, `api/index.js must not initialize Socket.IO/Redis on VERCEL=1 (stderr: ${probe.stderr})`)
+  console.log("  [PASS] 2: backend/api/index.js exports Express app and safely skips Socket.IO/Redis on VERCEL=1")
 
   // 3. Multi-Client Socket.IO Tenant Isolation & Cross-Client Delivery
   console.log("\n[TEST 3] Multi-client Socket.IO tenant isolation & event propagation")
