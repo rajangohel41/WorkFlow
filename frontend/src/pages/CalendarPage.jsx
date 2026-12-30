@@ -68,8 +68,9 @@ export default function CalendarPage() {
       })
     }
 
-    const remaining = 35 - list.length
-    for (let i = 1; i <= Math.max(0, remaining); i++) {
+    const targetCells = Math.ceil(list.length / 7) * 7
+    const remaining = targetCells - list.length
+    for (let i = 1; i <= remaining; i++) {
       list.push({
         date: i,
         muted: true,

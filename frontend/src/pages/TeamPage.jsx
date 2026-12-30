@@ -72,10 +72,10 @@ export default function TeamPage() {
           </span>
           <span>
             <strong>{members.length} workspace members</strong>
-            <small>{onlineCount || members.length} active now</small>
+            <small>{onlineCount} active now</small>
           </span>
         </div>
-        <Badge tone="success">{onlineCount || members.length} online now</Badge>
+        <Badge tone="success">{onlineCount} online now</Badge>
       </div>
       <div className="toolbar">
         <label className="search-input">

@@ -27,13 +27,15 @@ router.get("/", async (req, res, next) => {
       status: "Active",
     }).populate("organizationId")
     res.json({
-      organizations: memberships.map((m) => ({
-        id: m.organizationId._id.toString(),
-        name: m.organizationId.name,
-        slug: m.organizationId.slug,
-        role: m.role,
-        plan: m.organizationId.plan,
-      })),
+      organizations: memberships
+        .filter((m) => m.organizationId)
+        .map((m) => ({
+          id: m.organizationId._id.toString(),
+          name: m.organizationId.name,
+          slug: m.organizationId.slug,
+          role: m.role,
+          plan: m.organizationId.plan,
+        })),
     })
   } catch (error) {
     next(error)
@@ -69,7 +71,10 @@ router.post("/", async (req, res, next) => {
 
 router.post("/switch", async (req, res, next) => {
   try {
-    const { organizationId } = req.body
+    const { organizationId } = req.body || {}
+    if (!organizationId || !mongoose.isValidObjectId(organizationId)) {
+      return res.status(400).json({ message: "Invalid organization ID" })
+    }
     const membership = await OrganizationMember.findOne({
       organizationId,
       userId: req.user._id,
@@ -78,11 +83,14 @@ router.post("/switch", async (req, res, next) => {
     if (!membership) {
       return res.status(403).json({ message: "Cannot access organization" })
     }
+    const org = await Organization.findById(organizationId)
+    if (!org) {
+      return res.status(404).json({ message: "Organization not found" })
+    }
     res.cookie("organizationId", organizationId, {
       ...cookieOptions,
       maxAge: 30 * 24 * 60 * 60 * 1000,
     })
-    const org = await Organization.findById(organizationId)
     res.json({
       id: org._id.toString(),
       name: org.name,
@@ -97,9 +105,13 @@ router.post("/switch", async (req, res, next) => {
 
 router.patch("/current", requireOrganization, requireRole("Owner", "Admin"), async (req, res, next) => {
   try {
-    const { name, slug, defaultView, plan } = req.body
-    if (name) req.organization.name = name.trim()
-    if (plan) req.organization.plan = plan
+    const { name, slug, defaultView } = req.body || {}
+    if (name !== undefined) {
+      if (typeof name !== "string" || !name.trim() || name.trim().length > 100) {
+        return res.status(422).json({ message: "Organization name must be 1-100 characters" })
+      }
+      req.organization.name = name.trim()
+    }
     if (defaultView && ["board", "list", "timeline", "calendar"].includes(defaultView)) {
       req.organization.defaultView = defaultView
     }
@@ -162,6 +174,7 @@ router.get("/members", requireOrganization, async (req, res, next) => {
       expiresAt: { $gt: new Date() },
     }).lean()
 
+    const canManageInvites = ["Owner", "Admin", "Manager"].includes(req.membership?.role)
     const inviteMembers = pendingInvites.map((inv) => ({
       id: `invite-${inv._id.toString()}`,
       _id: inv._id.toString(),
@@ -173,7 +186,7 @@ router.get("/members", requireOrganization, async (req, res, next) => {
       status: "Pending",
       projects: 0,
       last: "Invitation sent",
-      invitationToken: inv.token,
+      ...(canManageInvites ? { invitationToken: inv.token } : {}),
       isInvitation: true,
     }))
 
@@ -242,33 +255,9 @@ router.post("/invitations", requireOrganization, requireRole("Owner", "Admin", "
       }
 
       if (immediate) {
-        await OrganizationMember.findOneAndUpdate(
-          {
-            organizationId: req.organization._id,
-            userId: existingUser._id,
-          },
-          { role, status: "Active" },
-          { upsert: true, new: true },
-        )
-
-        const io = req.app.get("io")
-        emitOrgEvent(io, req.organization._id.toString(), "member.added", {
-          userId: existingUser._id.toString(),
-          role,
+        return res.status(400).json({
+          message: "Direct enrollment without invitation acceptance is not permitted.",
         })
-
-        await createNotification(io, {
-          organizationId: req.organization._id,
-          userId: existingUser._id,
-          actorId: req.user._id,
-          title: `You were added to ${req.organization.name}`,
-          message: `${req.user.name} added you as ${role}`,
-          meta: `${req.user.name} added you as ${role} · Just now`,
-          entityType: "member",
-          entityId: req.organization._id,
-        })
-
-        return res.status(201).json({ success: true, immediate: true })
       }
     }
 
@@ -308,7 +297,6 @@ router.post("/invitations", requireOrganization, requireRole("Owner", "Admin", "
     emitOrgEvent(io, req.organization._id.toString(), "invitation.created", {
       email: normalizedEmail,
       role,
-      token,
     })
     emitOrgEvent(io, req.organization._id.toString(), "member.added", {
       email: normalizedEmail,
@@ -353,16 +341,19 @@ router.post("/invitations", requireOrganization, requireRole("Owner", "Admin", "
 
 router.post("/invitations/:token/reject", requireAuth, async (req, res, next) => {
   try {
-    const invitation = await Invitation.findOne({ token: req.params.token })
-    if (!invitation) return res.status(404).json({ message: "Invitation not found" })
-    if (invitation.status !== "pending") return res.status(410).json({ message: "Invitation is no longer pending" })
-    if (invitation.expiresAt < new Date()) return res.status(410).json({ message: "Invitation has expired" })
-    if (req.user.email.toLowerCase().trim() !== invitation.email) {
+    const existing = await Invitation.findOne({ token: req.params.token })
+    if (!existing) return res.status(404).json({ message: "Invitation not found" })
+    if (req.user.email.toLowerCase().trim() !== existing.email.toLowerCase().trim()) {
       return res.status(403).json({ message: "This invitation was sent to a different email address" })
     }
-    invitation.status = "rejected"
-    invitation.rejectedAt = new Date()
-    await invitation.save()
+    if (existing.status !== "pending") return res.status(410).json({ message: "Invitation is no longer pending" })
+    if (existing.expiresAt < new Date()) return res.status(410).json({ message: "Invitation has expired" })
+    const invitation = await Invitation.findOneAndUpdate(
+      { _id: existing._id, status: "pending", expiresAt: { $gt: new Date() } },
+      { $set: { status: "rejected", rejectedAt: new Date() } },
+      { new: true },
+    )
+    if (!invitation) return res.status(410).json({ message: "Invitation is no longer pending" })
     const activity = await Activity.create({
       organizationId: invitation.organizationId,
       actorId: req.user._id,
@@ -401,8 +392,11 @@ router.post("/invitations/:token/resend", requireOrganization, requireRole("Owne
     if (!invitation) {
       return res.status(404).json({ message: "Invitation not found" })
     }
-    if (invitation.acceptedAt) {
-      return res.status(400).json({ message: "Invitation has already been accepted" })
+    if (invitation.status !== "pending") {
+      return res.status(400).json({ message: `Invitation is ${invitation.status}` })
+    }
+    if (invitation.role === "Admin" && req.membership.role !== "Owner") {
+      return res.status(403).json({ message: "Only Owner can resend Admin invitations" })
     }
     invitation.expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
     await invitation.save()
@@ -411,10 +405,10 @@ router.post("/invitations/:token/resend", requireOrganization, requireRole("Owne
     emitOrgEvent(io, req.organization._id.toString(), "invitation.created", {
       email: invitation.email,
       role: invitation.role,
-      token: invitation.token,
     })
 
-    res.json({ success: true, devInviteToken: invitation.token })
+    const isDev = process.env.NODE_ENV !== "production"
+    res.json({ success: true, ...(isDev ? { devInviteToken: invitation.token } : {}) })
   } catch (error) {
     next(error)
   }
@@ -430,6 +424,12 @@ router.delete("/invitations/:token", requireOrganization, requireRole("Owner", "
     })
     if (!invitation) {
       return res.status(404).json({ message: "Invitation not found" })
+    }
+    if (invitation.status !== "pending") {
+      return res.status(400).json({ message: `Invitation is already ${invitation.status}` })
+    }
+    if (invitation.role === "Admin" && req.membership.role !== "Owner") {
+      return res.status(403).json({ message: "Only Owner can revoke Admin invitations" })
     }
     invitation.status = "cancelled"
     await invitation.save()
@@ -454,6 +454,12 @@ router.post("/invitations/:token/accept", requireAuth, async (req, res, next) =>
     if (!invitation) {
       return res.status(404).json({ message: "Invitation not found" })
     }
+    // SECURITY: Ensure the authenticated user's email matches the invitation before exposing status
+    if (req.user.email.toLowerCase().trim() !== invitation.email.toLowerCase().trim()) {
+      return res.status(403).json({
+        message: "This invitation was sent to a different email address",
+      })
+    }
     if (invitation.status !== "pending") {
       return res.status(410).json({ message: `Invitation is ${invitation.status}` })
     }
@@ -463,12 +469,13 @@ router.post("/invitations/:token/accept", requireAuth, async (req, res, next) =>
       return res.status(410).json({ message: "Invitation has expired" })
     }
 
-
-    // SECURITY: Ensure the authenticated user's email matches the invitation
-    if (req.user.email.toLowerCase() !== invitation.email.toLowerCase()) {
-      return res.status(403).json({
-        message: "This invitation was sent to a different email address",
-      })
+    const claimed = await Invitation.findOneAndUpdate(
+      { _id: invitation._id, status: "pending", expiresAt: { $gt: new Date() } },
+      { $set: { status: "accepted", acceptedAt: new Date() } },
+      { new: true },
+    )
+    if (!claimed) {
+      return res.status(410).json({ message: "Invitation is no longer pending" })
     }
 
     // Prevent duplicate memberships
@@ -478,11 +485,8 @@ router.post("/invitations/:token/accept", requireAuth, async (req, res, next) =>
       status: "Active",
     })
     if (existingActive) {
-      // Already a member – mark invitation accepted and return success
-      invitation.acceptedAt = new Date()
-      invitation.status = "accepted"
-      await invitation.save()
       const org = await Organization.findById(invitation.organizationId)
+      if (!org) return res.status(404).json({ message: "Organization not found" })
       return res.json({
         success: true,
         organization: {
@@ -505,11 +509,9 @@ router.post("/invitations/:token/accept", requireAuth, async (req, res, next) =>
       },
       { upsert: true, new: true },
     )
-    invitation.acceptedAt = new Date()
-    invitation.status = "accepted"
-    await invitation.save()
 
     const org = await Organization.findById(invitation.organizationId)
+    if (!org) return res.status(404).json({ message: "Organization not found" })
 
     const activity = await Activity.create({
       organizationId: invitation.organizationId,
@@ -582,6 +584,7 @@ router.patch("/members/:userId", requireOrganization, requireRole("Owner", "Admi
     const membership = await OrganizationMember.findOne({
       organizationId: req.organization._id,
       userId: req.params.userId,
+      status: "Active",
     })
     if (!membership) return res.status(404).json({ message: "Member not found" })
 
@@ -655,7 +658,9 @@ router.delete("/members/:userId", requireOrganization, requireRole("Owner", "Adm
       organizationId: req.organization._id,
       userId: req.params.userId,
     })
-    if (!membership) return res.status(404).json({ message: "Member not found" })
+    if (!membership || membership.status === "Removed") {
+      return res.status(404).json({ message: "Member not found" })
+    }
     if (membership.role === "Owner") {
       return res.status(403).json({ message: "Cannot remove organization owner" })
     }
@@ -678,16 +683,10 @@ router.delete("/members/:userId", requireOrganization, requireRole("Owner", "Adm
     // Emit socket event so all org members refresh the team list
     const io = req.app.get("io")
     if (io) {
-      const userRoom = io.sockets.adapter.rooms.get(`user:${membership.userId.toString()}`)
-      if (userRoom) {
-        for (const socketId of Array.from(userRoom)) {
-          const s = io.sockets.sockets.get(socketId)
-          if (s) {
-            s.leave(`org:${req.organization._id.toString()}`)
-            s.emit("membership.revoked", { organizationId: req.organization._id.toString() })
-          }
-        }
-      }
+      const orgRoom = `org:${req.organization._id.toString()}`
+      const userRoom = `user:${membership.userId.toString()}`
+      io.in(userRoom).socketsLeave(orgRoom)
+      io.to(userRoom).emit("membership.revoked", { organizationId: req.organization._id.toString() })
     }
     emitOrgEvent(io, req.organization._id.toString(), "member.removed", {
       userId: req.params.userId,
@@ -698,7 +697,7 @@ router.delete("/members/:userId", requireOrganization, requireRole("Owner", "Adm
       target: targetUser?.name || "member",
     })
 
-    // Notify the removed member
+    // Notify the removed member (membership is now Removed, so bypass active check)
     await createNotification(io, {
       organizationId: req.organization._id,
       userId: membership.userId,
@@ -708,6 +707,7 @@ router.delete("/members/:userId", requireOrganization, requireRole("Owner", "Adm
       meta: `${req.user.name} removed you from the workspace · Just now`,
       entityType: "member",
       entityId: req.organization._id,
+      requireActiveMembership: false,
     })
 
     res.json({ success: true })

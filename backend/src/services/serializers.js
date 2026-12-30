@@ -43,7 +43,7 @@ export async function serializeProject(project, tasks = [], userId) {
     id: project.slug,
     _id: project._id.toString(),
     name: project.name,
-    icon: project.name[0]?.toUpperCase() || "P",
+    icon: (Array.from(project.name || "")[0] || "P").toUpperCase(),
     color: project.color,
     description: project.description,
     status: project.status,
@@ -90,7 +90,7 @@ export function serializeTask(task, project, assignee, commentsList) {
     due: formatDue(task.dueDate),
     dueDate: task.dueDate,
     comments: task.commentCount,
-    files: task.attachments?.length || task.fileCount || 0,
+    files: Array.isArray(task.attachments) ? task.attachments.length : task.fileCount || 0,
     checklist: task.checklist?.map((item) => ({
       id: item._id.toString(),
       title: item.title,

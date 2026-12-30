@@ -20,6 +20,7 @@ import {
 import { useAppStore } from "../../store/useAppStore.js";
 import { Avatar, Badge, Button, IconButton } from "../ui/index.jsx";
 import { getTaskStatusPermission } from "../../utils/taskPermissions.js";
+import { safeUrl } from "../../utils/safeUrl.js";
 
 // Simple debounce hook — fires callback after `delay` ms of inactivity
 function useDebounce(callback, delay) {
@@ -107,14 +108,20 @@ export default function TaskDrawer() {
     "";
 
   // task.dueDate is the raw ISO Date from the serializer; task.due is the formatted string
-  const dueDateValue = task.dueDate
-    ? new Date(task.dueDate).toISOString().slice(0, 10)
-    : "";
+  const parsedDue = task.dueDate ? new Date(task.dueDate) : null;
+  const dueDateValue =
+    parsedDue && !Number.isNaN(parsedDue.getTime())
+      ? parsedDue.toISOString().slice(0, 10)
+      : "";
 
   return (
     <div className="drawer-overlay" onMouseDown={() => setTask(null)}>
       <aside
+        key={task.id}
         className="task-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Task ${task.id}`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header>
@@ -344,7 +351,7 @@ export default function TaskDrawer() {
                   >
                     <Paperclip size={13} />
                     <a
-                      href={att.url}
+                      href={safeUrl(att.url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{ color: "var(--accent)" }}
@@ -392,8 +399,9 @@ export default function TaskDrawer() {
                   </p>
                   <small>{item.time}</small>
                   {/* Check by userId or name */}
-                  {(item.author?.id === currentUser?.id ||
-                    item.author?.name === currentUser?.name) && (
+                  {(item.author?.id && currentUser?.id
+                    ? item.author.id === currentUser.id
+                    : Boolean(item.author?.name && currentUser?.name && item.author.name === currentUser.name)) && (
                     <button
                       className="delete-comment"
                       onClick={() =>
@@ -417,7 +425,7 @@ export default function TaskDrawer() {
                         name: currentUser.name,
                         initials:
                           currentUser.initials ||
-                          currentUser.name.slice(0, 2).toUpperCase(),
+                          (currentUser.name || "U").slice(0, 2).toUpperCase(),
                         color: currentUser.color,
                       }
                     : { name: "User", initials: "U", color: "#6366F1" }

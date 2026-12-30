@@ -221,6 +221,19 @@ export function safeMergeTask(currentTask, serverTask, payloadKeys = [], mutatio
   return merged
 }
 
+async function resetWorkspaceCache(queryClient) {
+  await queryClient.cancelQueries()
+  queryClient.removeQueries({
+    predicate: (query) => {
+      const root = query.queryKey?.[0]
+      return root !== "me" && root !== "organizations"
+    },
+  })
+  queryClient.invalidateQueries({ queryKey: queryKeys.me })
+  queryClient.invalidateQueries({ queryKey: queryKeys.organizations })
+  invalidateWorkspace(queryClient)
+}
+
 export function useWorkflowMutations() {
   const queryClient = useQueryClient()
   const addToast = useAppStore((s) => s.addToast)
@@ -228,10 +241,10 @@ export function useWorkflowMutations() {
 
   const switchOrganization = useMutation({
     mutationFn: (organizationId) => organizationService.switch(organizationId),
-    onSuccess: (org) => {
+    onSuccess: async (org) => {
       setOrganizationId(org.id)
       setOrganization(org)
-      invalidateWorkspace(queryClient)
+      await resetWorkspaceCache(queryClient)
       addToast(`${org.name} selected`, "success")
     },
     onError: (error) => addToast(error.message, "error"),
@@ -243,8 +256,7 @@ export function useWorkflowMutations() {
       await organizationService.switch(org.id)
       setOrganizationId(org.id)
       setOrganization(org)
-      queryClient.invalidateQueries({ queryKey: queryKeys.organizations })
-      invalidateWorkspace(queryClient)
+      await resetWorkspaceCache(queryClient)
       addToast("Workspace created", "success")
     },
     onError: (error) => addToast(error.message, "error"),
@@ -575,18 +587,14 @@ export function useWorkflowMutations() {
   })
 
   const acceptInvitation = useMutation({
-
     mutationFn: (token) => organizationService.acceptInvite(token),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       if (data?.organization) {
         setOrganizationId(data.organization.id)
         setOrganization(data.organization)
       }
-      queryClient.invalidateQueries({ queryKey: queryKeys.members })
-      queryClient.invalidateQueries({ queryKey: queryKeys.organizations })
+      await resetWorkspaceCache(queryClient)
       queryClient.invalidateQueries({ queryKey: queryKeys.invitations })
-      queryClient.invalidateQueries({ queryKey: queryKeys.me })
-      queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
       addToast(`Joined ${data?.organization?.name || "workspace"}`, "success")
     },
     onError: (error) => addToast(error.message, "error"),

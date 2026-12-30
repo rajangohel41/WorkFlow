@@ -69,7 +69,8 @@ export const useAppStore = create(
           },
           preferences: user.preferences || get().preferences,
         }),
-      clearAuth: () =>
+      clearAuth: () => {
+        setOrganizationId(null)
         set({
           user: null,
           organization: null,
@@ -89,20 +90,26 @@ export const useAppStore = create(
           commandOpen: false,
           createMenu: false,
           createModal: null,
+          createModalProjectId: null,
           workspaceMenu: false,
           task: null,
-        }),
+        })
+      },
       setOrganization: (organization) => {
-        if (organization?.id) {
-          setOrganizationId(organization.id)
-        }
+        const prevOrgId = get().organizationId
+        const nextOrgId = organization?.id || null
+        setOrganizationId(nextOrgId)
+        const switchedOrg = Boolean(prevOrgId && nextOrgId && prevOrgId !== nextOrgId)
         set({
           organization,
-          organizationId: organization?.id || null,
+          organizationId: nextOrgId,
           workspace: organization?.name || "",
           role: organization?.role || "Member",
           plan: organization?.plan || "Business",
           workspaceMenu: false,
+          ...(switchedOrg
+            ? { task: null, createModalProjectId: null, recent: [] }
+            : {}),
         })
       },
       addToast: (message, tone = "success") => {

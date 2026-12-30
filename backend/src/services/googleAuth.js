@@ -26,9 +26,9 @@ export async function verifyGoogleIdToken(idToken) {
 
   let payload = null
 
-  // Support deterministic hermetic testing in test mode
+  // Support deterministic hermetic testing strictly in test mode
   if (
-    (process.env.NODE_ENV === "test" || process.env.NODE_ENV === "development") &&
+    process.env.NODE_ENV === "test" &&
     idToken.startsWith("mock-google-token-")
   ) {
     try {
@@ -81,7 +81,7 @@ export async function verifyGoogleIdToken(idToken) {
     throw error
   }
 
-  if (payload.email_verified === false || payload.email_verified === "false") {
+  if (payload.email_verified !== true && payload.email_verified !== "true") {
     const error = new Error(
       "Google account email is not verified by Google. Please verify your email with Google first.",
     )
@@ -89,11 +89,21 @@ export async function verifyGoogleIdToken(idToken) {
     throw error
   }
 
+  let safePicture = ""
+  if (typeof payload.picture === "string" && payload.picture) {
+    try {
+      const parsed = new URL(payload.picture)
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        safePicture = payload.picture
+      }
+    } catch {}
+  }
+
   return {
     sub: String(payload.sub),
     email: String(payload.email).toLowerCase().trim(),
     email_verified: true,
-    name: payload.name || "",
-    picture: payload.picture || "",
+    name: typeof payload.name === "string" ? payload.name : "",
+    picture: safePicture,
   }
 }

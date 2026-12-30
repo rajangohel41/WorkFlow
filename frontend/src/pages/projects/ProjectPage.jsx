@@ -304,8 +304,12 @@ export default function ProjectPage() {
     );
   }
 
-  const board = location.pathname.endsWith("/board");
-  const isOverview = location.pathname === `/projects/${project.id}`;
+  const normalizedPath = location.pathname.replace(/\/+$/, "");
+  const board = normalizedPath.endsWith("/board");
+  const isOverview =
+    normalizedPath === `/projects/${project.id}` ||
+    normalizedPath === `/projects/${projectId}` ||
+    (Boolean(project._id) && normalizedPath === `/projects/${project._id}`);
   const projectTasks = tasksData?.tasks || [];
   const milestones = milestonesData?.milestones || [];
   const allMembers = membersData?.members || [];

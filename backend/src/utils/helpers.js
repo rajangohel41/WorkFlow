@@ -1,4 +1,5 @@
 export function slugify(value) {
+  if (typeof value !== "string") return ""
   return value
     .toLowerCase()
     .trim()
@@ -11,10 +12,11 @@ export function isStrongPassword(password) {
 }
 
 export function initials(name = "") {
+  if (typeof name !== "string") return ""
   return name
     .split(/\s+/)
     .filter(Boolean)
-    .map((part) => part[0]?.toUpperCase() || "")
+    .map((part) => Array.from(part)[0]?.toUpperCase() || "")
     .join("")
     .slice(0, 2)
 }
@@ -40,13 +42,17 @@ export function formatDue(date) {
 }
 
 export function formatRelative(date) {
-  const diff = Date.now() - new Date(date).getTime()
+  const ts = new Date(date).getTime()
+  if (Number.isNaN(ts)) return ""
+  const diff = Math.max(0, Date.now() - ts)
   const minutes = Math.floor(diff / 60000)
   if (minutes < 1) return "Just now"
   if (minutes < 60) return `${minutes} min ago`
   const hours = Math.floor(minutes / 60)
   if (hours < 24) return `${hours} hr ago`
-  return "Yesterday"
+  const days = Math.floor(hours / 24)
+  if (days === 1) return "Yesterday"
+  return `${days}d ago`
 }
 
 export function canManageOrg(role) {
@@ -58,5 +64,5 @@ export function canManageProjects(role) {
 }
 
 export function canWriteTasks(role) {
-  return role !== "Viewer"
+  return ["Owner", "Admin", "Manager", "Member"].includes(role)
 }

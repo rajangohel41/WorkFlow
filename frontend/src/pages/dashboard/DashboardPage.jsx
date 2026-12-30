@@ -203,7 +203,7 @@ export default function DashboardPage() {
     {
       label: "Team Members",
       value: teamMembersCount,
-      metric: `${members.filter((m) => m.status === "Online").length || teamMembersCount || 0} active`,
+      metric: `${members.filter((m) => m.status === "Online").length} active`,
       icon: UsersRound,
       tone: "amber",
       loading: teamMembersLoading,

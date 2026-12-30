@@ -18,8 +18,23 @@ function sanitizeInPlace(obj) {
 }
 
 export function sanitizeMiddleware(req, _res, next) {
-  if (req.body) sanitizeInPlace(req.body)
-  if (req.query) sanitizeInPlace(req.query)
-  if (req.params) sanitizeInPlace(req.params)
+  if (req.body && typeof req.body === "object") {
+    sanitizeInPlace(req.body)
+  } else if (req.body === undefined) {
+    req.body = {}
+  }
+  if (req.query && typeof req.query === "object") {
+    const cleanQuery = { ...req.query }
+    sanitizeInPlace(cleanQuery)
+    Object.defineProperty(req, "query", {
+      value: cleanQuery,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    })
+  }
+  if (req.params && typeof req.params === "object") {
+    sanitizeInPlace(req.params)
+  }
   next()
 }

@@ -87,10 +87,23 @@ export const TaskCounter = mongoose.model(
 )
 
 export async function nextTaskDisplayId(organizationId) {
-  const counter = await TaskCounter.findOneAndUpdate(
-    { organizationId },
-    { $inc: { seq: 1 } },
-    { upsert: true, new: true },
-  )
+  let counter
+  try {
+    counter = await TaskCounter.findOneAndUpdate(
+      { organizationId },
+      { $inc: { seq: 1 } },
+      { upsert: true, new: true },
+    )
+  } catch (err) {
+    if (err?.code === 11000) {
+      counter = await TaskCounter.findOneAndUpdate(
+        { organizationId },
+        { $inc: { seq: 1 } },
+        { upsert: true, new: true },
+      )
+    } else {
+      throw err
+    }
+  }
   return `WF-${counter.seq}`
 }

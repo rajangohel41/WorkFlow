@@ -24,7 +24,8 @@ import { Button, Field, PasswordInput } from "../../components/ui/index.jsx";
 import { authService } from "../../services/authService.js";
 import { useAppStore } from "../../store/useAppStore.js";
 import { queryKeys } from "../../hooks/queryKeys.js";
-import { setOrganizationId } from "../../api/client.js";
+import { notifyLogin, setOrganizationId } from "../../api/client.js";
+import { safeRedirectPath } from "../../utils/safeUrl.js";
 import { GoogleSignInButton } from "../../components/auth/GoogleSignInButton.jsx";
 
 const strongPasswordRegex =
@@ -104,14 +105,14 @@ function AccountLinkingCard({ linkData, onCancel, onSuccess }) {
           backgroundColor: "rgba(99, 102, 241, 0.08)",
           border: "1px solid rgba(99, 102, 241, 0.2)",
           fontSize: "0.8125rem",
-          color: "var(--color-text, #334155)",
+          color: "var(--text, #334155)",
           lineHeight: 1.5,
         }}
       >
         To prevent unauthorized account takeover, please verify your ownership by entering your existing password. Once linked, you can sign in anytime using either Google or your password.
       </div>
       <form onSubmit={handleSubmit}>
-        <Field label="Account Password" error={error}>
+        <Field label="Account Password">
           <PasswordInput
             placeholder="••••••••"
             value={password}
@@ -156,20 +157,21 @@ export function LoginPage() {
   });
 
   const handlePostAuthSuccess = async (result) => {
+    notifyLogin();
+    queryClient.clear();
     setAuth(result.user);
-    await queryClient.invalidateQueries({ queryKey: queryKeys.me });
     const me = await authService.me();
+    queryClient.setQueryData(queryKeys.me, me);
     if (!me.organizations?.length) {
       navigate("/onboarding");
     } else {
       const currentId = useAppStore.getState().organizationId;
       const organization =
         me.organizations.find((o) => o.id === currentId) ||
-        me.organizations.find((o) => o.role !== "Owner") ||
         me.organizations[0];
       setOrganizationId(organization.id);
       setOrganization(organization);
-      navigate(location.state?.from || "/dashboard");
+      navigate(safeRedirectPath(location.state?.from, "/dashboard"));
     }
   };
 
@@ -193,6 +195,7 @@ export function LoginPage() {
         onSubmit={handleSubmit(async (values) => {
           setFormError("");
           try {
+            notifyLogin();
             const result = await authService.login(values);
             await handlePostAuthSuccess(result);
           } catch (error) {
@@ -276,7 +279,7 @@ export function LoginPage() {
           backgroundColor: "rgba(59, 130, 246, 0.08)",
           border: "1px solid rgba(59, 130, 246, 0.2)",
           fontSize: "0.8125rem",
-          color: "var(--color-text, #334155)",
+          color: "var(--text, #334155)",
           lineHeight: 1.5,
         }}
       >
@@ -327,16 +330,17 @@ export function SignupPage() {
   } = useForm({ resolver: zodResolver(signupSchema) });
 
   const handlePostAuthSuccess = async (result) => {
+    notifyLogin();
+    queryClient.clear();
     setAuth(result.user);
-    await queryClient.invalidateQueries({ queryKey: queryKeys.me });
     const me = await authService.me();
+    queryClient.setQueryData(queryKeys.me, me);
     if (!me.organizations?.length) {
       navigate("/onboarding");
     } else {
       const currentId = useAppStore.getState().organizationId;
       const organization =
         me.organizations.find((o) => o.id === currentId) ||
-        me.organizations.find((o) => o.role !== "Owner") ||
         me.organizations[0];
       setOrganizationId(organization.id);
       setOrganization(organization);
@@ -364,7 +368,9 @@ export function SignupPage() {
         onSubmit={handleSubmit(async (values) => {
           setFormError("");
           try {
+            notifyLogin();
             const result = await authService.register(values);
+            queryClient.clear();
             setAuth(result.user);
             if (result.organization) {
               setOrganizationId(result.organization.id);
@@ -470,7 +476,7 @@ export function ForgotPasswordPage({ reset = false }) {
           </div>
           {devToken ? (
             <div style={{ marginTop: "1rem", textAlign: "center" }}>
-              <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted, #64748b)", marginBottom: "0.75rem" }}>
+              <p style={{ fontSize: "0.875rem", color: "var(--muted, #64748b)", marginBottom: "0.75rem" }}>
                 <strong>Development Mode:</strong> A reset token was generated.
               </p>
               <Button

@@ -4,6 +4,7 @@ import { createAdapter } from "@socket.io/redis-adapter"
 import Redis from "ioredis"
 import { verifyAccessToken } from "../utils/tokens.js"
 import { User } from "../models/User.js"
+import { Project } from "../models/Project.js"
 import { OrganizationMember } from "../models/Organization.js"
 import { corsOriginHandler } from "../app.js"
 
@@ -100,21 +101,20 @@ export function initSocketServer(server, app) {
   // Socket.IO authentication middleware
   io.use(async (socket, next) => {
     try {
+      const rawCookieToken = socket.handshake.headers?.cookie
+        ?.split(";")
+        .find((c) => c.trim().startsWith("accessToken="))
+        ?.split("=")
+        .slice(1)
+        .join("=")
       const token =
         socket.handshake.auth?.token ||
-        socket.handshake.headers?.cookie
-          ?.split(";")
-          .find((c) => c.trim().startsWith("accessToken="))
-          ?.split("=")[1]
+        (rawCookieToken ? decodeURIComponent(rawCookieToken) : null)
       if (!token) return next(new Error("Unauthorized"))
       const payload = verifyAccessToken(token)
       const user = await User.findById(payload.sub)
       if (!user) return next(new Error("Unauthorized"))
-      if (
-        payload.v !== undefined &&
-        user.tokenVersion !== undefined &&
-        payload.v < user.tokenVersion
-      ) {
+      if (!Number.isInteger(payload.v) || payload.v !== (user.tokenVersion || 0)) {
         return next(new Error("Unauthorized"))
       }
       socket.userId = payload.sub
@@ -140,40 +140,61 @@ export function initSocketServer(server, app) {
 
   io.on("connection", (socket) => {
     socket.on("joinOrganization", async (organizationId) => {
-      if (!organizationId || !mongoose.isValidObjectId(organizationId)) return
-      const isMember = await OrganizationMember.exists({
-        organizationId,
-        userId: socket.userId,
-        status: "Active",
-      })
-      if (isMember) {
-        for (const room of socket.rooms) {
-          if (room.startsWith("org:") && room !== `org:${organizationId}`) {
-            socket.leave(room)
+      try {
+        if (typeof organizationId !== "string" || !mongoose.isValidObjectId(organizationId)) return
+        const isMember = await OrganizationMember.exists({
+          organizationId,
+          userId: socket.userId,
+          status: "Active",
+        })
+        if (isMember) {
+          for (const room of socket.rooms) {
+            if (room.startsWith("org:") && room !== `org:${organizationId}`) {
+              socket.leave(room)
+            }
+            if (room.startsWith("project:")) {
+              socket.leave(room)
+            }
           }
+          socket.join(`org:${organizationId}`)
         }
-        socket.join(`org:${organizationId}`)
+      } catch (err) {
+        console.warn("[Socket.IO] joinOrganization error:", err.message)
       }
     })
 
     socket.on("leaveOrganization", (organizationId) => {
-      if (organizationId) {
+      if (typeof organizationId === "string" && organizationId) {
         socket.leave(`org:${organizationId}`)
+      }
+      for (const room of socket.rooms) {
+        if (room.startsWith("project:")) {
+          socket.leave(room)
+        }
       }
     })
 
     socket.on("joinProject", async (projectId) => {
-      if (!projectId || !mongoose.isValidObjectId(projectId)) return
-      const { Project } = await import("../models/Project.js")
-      const project = await Project.findById(projectId).lean()
-      if (!project) return
-      const isMember = await OrganizationMember.exists({
-        organizationId: project.organizationId,
-        userId: socket.userId,
-        status: "Active",
-      })
-      if (isMember) {
-        socket.join(`project:${projectId}`)
+      try {
+        if (typeof projectId !== "string" || !mongoose.isValidObjectId(projectId)) return
+        const project = await Project.findById(projectId).select("organizationId").lean()
+        if (!project) return
+        const isMember = await OrganizationMember.exists({
+          organizationId: project.organizationId,
+          userId: socket.userId,
+          status: "Active",
+        })
+        if (isMember) {
+          socket.join(`project:${projectId}`)
+        }
+      } catch (err) {
+        console.warn("[Socket.IO] joinProject error:", err.message)
+      }
+    })
+
+    socket.on("leaveProject", (projectId) => {
+      if (typeof projectId === "string" && projectId) {
+        socket.leave(`project:${projectId}`)
       }
     })
   })

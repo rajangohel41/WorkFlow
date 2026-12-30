@@ -8,10 +8,16 @@ import { queryKeys } from "./queryKeys.js"
 // Module-level singleton so multiple component mounts don't create duplicate connections
 let _socket = null
 let _socketOrgId = null
+let _socketToken = null
 
 function getOrCreateSocket(socketUrl, organizationId, authToken) {
-  // Reuse an in-flight or connected socket for the same organization.
-  if (_socket && _socketOrgId === organizationId && _socket.active) {
+  // Reuse an in-flight or connected socket for the same organization and auth token.
+  if (
+    _socket &&
+    _socketOrgId === organizationId &&
+    _socketToken === (authToken || null) &&
+    _socket.active
+  ) {
     return _socket
   }
   // Disconnect stale socket
@@ -19,6 +25,7 @@ function getOrCreateSocket(socketUrl, organizationId, authToken) {
     _socket.disconnect()
     _socket = null
     _socketOrgId = null
+    _socketToken = null
   }
   const socket = io(socketUrl, {
     withCredentials: true,
@@ -34,6 +41,7 @@ function getOrCreateSocket(socketUrl, organizationId, authToken) {
   })
   _socket = socket
   _socketOrgId = organizationId
+  _socketToken = authToken || null
   return socket
 }
 
@@ -154,5 +162,6 @@ export function disconnectSocket() {
     _socket.disconnect()
     _socket = null
     _socketOrgId = null
+    _socketToken = null
   }
 }

@@ -1,5 +1,14 @@
 import { env } from "../config/env.js"
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+}
+
 export const emailService = {
   /**
    * Send a password reset email using Resend API.
@@ -45,7 +54,7 @@ export const emailService = {
             <td style="padding: 32px;">
               <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 700; color: #0f172a;">Reset your password</h1>
               <p style="margin: 0 0 20px; font-size: 15px; line-height: 24px; color: #475569;">
-                Hello${name ? ` ${name}` : ""},
+                Hello${name ? ` ${escapeHtml(name)}` : ""},
               </p>
               <p style="margin: 0 0 24px; font-size: 15px; line-height: 24px; color: #475569;">
                 We received a request to reset the password for your WorkFlow account. Click the button below to choose a new password. This link is single-use and will expire in <strong>1 hour</strong>.
@@ -132,6 +141,7 @@ WorkFlow
           html: htmlContent,
           text: textContent,
         }),
+        signal: AbortSignal.timeout(10_000),
       })
 
       const data = await response.json().catch(() => ({}))

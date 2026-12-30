@@ -4,7 +4,8 @@ import { useQueryClient } from "@tanstack/react-query"
 import { authService } from "../../services/authService.js"
 import { useAppStore } from "../../store/useAppStore.js"
 import { queryKeys } from "../../hooks/queryKeys.js"
-import { setOrganizationId } from "../../api/client.js"
+import { notifyLogin, setOrganizationId } from "../../api/client.js"
+import { safeRedirectPath } from "../../utils/safeUrl.js"
 
 // Official Google "G" multicolored SVG logo
 export function GoogleIcon({ size = 18 }) {
@@ -66,6 +67,7 @@ export function GoogleSignInButton({
     if (onError) onError("")
 
     try {
+      notifyLogin()
       const result = await authService.googleLogin({
         idToken: response.credential,
       })
@@ -82,9 +84,10 @@ export function GoogleSignInButton({
       }
 
       // Successful sign in or new registration
+      queryClient.clear()
       setAuth(result.user)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me })
       const me = await authService.me()
+      queryClient.setQueryData(queryKeys.me, me)
 
       if (!me.organizations?.length) {
         navigate("/onboarding")
@@ -92,11 +95,10 @@ export function GoogleSignInButton({
         const currentId = useAppStore.getState().organizationId
         const organization =
           me.organizations.find((o) => o.id === currentId) ||
-          me.organizations.find((o) => o.role !== "Owner") ||
           me.organizations[0]
         setOrganizationId(organization.id)
         setOrganization(organization)
-        navigate(location.state?.from || "/dashboard")
+        navigate(safeRedirectPath(location.state?.from, "/dashboard"))
       }
     } catch (err) {
       if (err.data?.linkRequired && onLinkRequired) {

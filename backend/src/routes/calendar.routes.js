@@ -40,7 +40,7 @@ router.get("/", async (req, res, next) => {
     )
     const taskEvents = tasks.map((task) => ({
       id: `task-${task._id}`,
-      day: new Date(task.dueDate).getDate(),
+      day: new Date(task.dueDate).getUTCDate(),
       title: `${task.displayId}: ${task.title}`,
       time: "",
       color: "blue",
@@ -57,20 +57,30 @@ router.get("/", async (req, res, next) => {
 
 router.post("/", requireRole("Owner", "Admin", "Manager", "Member"), async (req, res, next) => {
   try {
-    const { title, day, time, projectSlug } = req.body
+    const { title, day, time, projectSlug } = req.body || {}
+    if (typeof title !== "string" || !title.trim() || title.trim().length > 200) {
+      return res.status(422).json({ message: "Event title is required (max 200 chars)" })
+    }
+    const parsedDay = Number(day)
+    if (!Number.isInteger(parsedDay) || parsedDay < 1 || parsedDay > 31) {
+      return res.status(422).json({ message: "Day must be an integer between 1 and 31" })
+    }
     let projectId
     if (projectSlug) {
       const project = await Project.findOne({
         organizationId: req.organization._id,
-        slug: projectSlug,
+        slug: String(projectSlug),
       })
-      projectId = project?._id
+      if (!project) {
+        return res.status(404).json({ message: "Project not found" })
+      }
+      projectId = project._id
     }
     const event = await CalendarEvent.create({
       organizationId: req.organization._id,
-      title,
-      day: Number(day),
-      time: time || "",
+      title: title.trim(),
+      day: parsedDay,
+      time: typeof time === "string" ? time.trim().slice(0, 40) : "",
       projectId,
       createdBy: req.user._id,
     })
