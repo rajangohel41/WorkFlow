@@ -189,6 +189,8 @@ export function CommandMenu() {
       if (event.key === "Escape") setCommandOpen(false);
       if (
         !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName) &&
+        !event.target.isContentEditable &&
+        !useAppStore.getState().createModal &&
         !event.metaKey &&
         !event.ctrlKey
       ) {
@@ -393,10 +395,14 @@ export function CreateModal() {
         setCreateModal(null);
         if (created?.id) navigate(`/projects/${created.id}`);
       } else if (type === "task") {
+        const chosenProjectId = data.projectId || projects[0]?.id;
+        if (!chosenProjectId) {
+          return setError("Create a project before adding tasks.");
+        }
         await createTask.mutateAsync({
           title: data.title,
           description: data.description || "",
-          projectId: data.projectId || projects[0]?.id,
+          projectId: chosenProjectId,
           status: data.status || "Backlog",
           priority: data.priority || "Medium",
           dueDate: data.due || undefined,
@@ -472,16 +478,7 @@ export function CreateModal() {
                 <option>Member</option>
                 <option>Manager</option>
                 <option>Admin</option>
-              </select>
-            </Field>
-            <Field label="Project access">
-              <select className="input">
-                <option>All projects</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
+                <option>Viewer</option>
               </select>
             </Field>
           </>
@@ -629,6 +626,8 @@ export function CreateModal() {
                 <select name="status" className="input">
                   <option>Planning</option>
                   <option>In Progress</option>
+                  <option>In Review</option>
+                  <option>On Track</option>
                 </select>
               </Field>
             )}
@@ -653,7 +652,11 @@ export function CreateModal() {
           >
             Cancel
           </Button>
-          <Button type="submit" loading={loading}>
+          <Button
+            type="submit"
+            loading={loading}
+            disabled={type === "task" && projects.length === 0}
+          >
             {loading
               ? "Saving..."
               : type === "invite"

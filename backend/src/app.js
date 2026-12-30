@@ -6,6 +6,7 @@ import compression from "compression"
 import rateLimit from "express-rate-limit"
 import path from "node:path"
 import fs from "node:fs"
+import mongoose from "mongoose"
 import { env } from "./config/env.js"
 import { connectDb } from "./db/connect.js"
 import { errorHandler } from "./middleware/errorHandler.js"
@@ -97,7 +98,13 @@ app.use(sanitizeMiddleware)
 
 // Ensure MongoDB connection is initialized before handling API requests (crucial for serverless environments)
 app.use(async (req, _res, next) => {
-  if (req.path === "/health" || req.path === "/api/v1/health" || req.path === "/") {
+  if (
+    req.path === "/health" ||
+    req.path === "/api/v1/health" ||
+    req.path === "/ready" ||
+    req.path === "/api/v1/ready" ||
+    req.path === "/"
+  ) {
     return next()
   }
   try {
@@ -198,8 +205,22 @@ api.use("/calendar", calendarRoutes)
 
 app.use("/api/v1", api)
 
+async function readinessHandler(_req, res) {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ ok: false, status: "not_ready", db: "disconnected" })
+  }
+  try {
+    await mongoose.connection.db.admin().ping()
+    return res.json({ ok: true, status: "ready", db: "connected" })
+  } catch {
+    return res.status(503).json({ ok: false, status: "not_ready", db: "unreachable" })
+  }
+}
+
 app.get("/health", (_req, res) => res.json({ ok: true, status: "healthy" }))
 app.get("/api/v1/health", (_req, res) => res.json({ ok: true, status: "healthy" }))
+app.get("/ready", readinessHandler)
+app.get("/api/v1/ready", readinessHandler)
 app.get("/", (_req, res) => res.json({ name: "WorkFlow API", version: "1.0.0", status: "healthy" }))
 
 app.use(errorHandler)

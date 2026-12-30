@@ -343,6 +343,18 @@ async function run() {
     assert.equal(unknownProjCalRes.status, 404)
     console.log("  [PASS] 8")
 
+    // 9. Database readiness endpoints (/ready and /api/v1/ready)
+    console.log("[TEST 9] Readiness endpoints verify active MongoDB connection")
+    const readyRoot = await fetch(`http://127.0.0.1:${TEST_PORT}/ready`)
+    assert.equal(readyRoot.status, 200)
+    const readyRootJson = await readyRoot.json()
+    assert.deepEqual(readyRootJson, { ok: true, status: "ready", db: "connected" })
+
+    const readyApi = await request("/ready")
+    assert.equal(readyApi.status, 200)
+    assert.deepEqual(readyApi.data, { ok: true, status: "ready", db: "connected" })
+    console.log("  [PASS] 9")
+
     console.log("\n==================================================")
     console.log("ALL ALPHA AUDIT REGRESSION TESTS PASSED!")
     console.log("==================================================")
