@@ -12,8 +12,8 @@ fi
 # Lock down secret file permissions
 chmod 600 .env
 
-# Fail fast if template placeholders remain (prevents Caddy Let's Encrypt rate-limit waste)
-if grep -qE 'REPLACE_WITH_|<USERNAME>|<PASSWORD>|203-0-113-10\.sslip\.io' .env; then
+# Fail fast if active (non-comment) lines still contain template placeholders (prevents Let's Encrypt rate-limit waste)
+if grep -v '^[[:space:]]*#' .env | grep -qE 'REPLACE_WITH_|<USERNAME>|<PASSWORD>|203-0-113-10\.sslip\.io'; then
   echo "ERROR: .env still contains placeholder values (REPLACE_WITH_, <USERNAME>, <PASSWORD>, or 203-0-113-10.sslip.io)."
   echo "Edit .env with real production values before running ./setup.sh."
   exit 1
