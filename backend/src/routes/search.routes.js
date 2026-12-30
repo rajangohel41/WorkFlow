@@ -22,28 +22,43 @@ router.get("/", async (req, res, next) => {
         organizationId: orgId,
         archived: false,
         name: { $regex: escapedQ, $options: "i" },
-      }).limit(8),
+      })
+        .select("slug name")
+        .limit(8)
+        .lean(),
       Task.find({
         organizationId: orgId,
         $or: [
           { title: { $regex: escapedQ, $options: "i" } },
           { displayId: { $regex: escapedQ, $options: "i" } },
         ],
-      }).limit(8),
+      })
+        .select("displayId title")
+        .limit(8)
+        .lean(),
       OrganizationMember.find({
         organizationId: orgId,
         status: "Active",
-      }).populate("userId"),
+      })
+        .select("userId role status updatedAt createdAt")
+        .lean(),
     ])
-    const members = memberships
-      .map((m) => m.userId)
-      .filter(
-        (user) =>
-          user &&
-          (user.name.toLowerCase().includes(q.toLowerCase()) ||
-            user.email.toLowerCase().includes(q.toLowerCase())),
-      )
-      .slice(0, 8)
+    const memberMap = new Map(
+      memberships.map((m) => [m.userId.toString(), m]),
+    )
+    const memberUserIds = memberships.map((m) => m.userId)
+    const members = memberUserIds.length
+      ? await User.find({
+          _id: { $in: memberUserIds },
+          $or: [
+            { name: { $regex: escapedQ, $options: "i" } },
+            { email: { $regex: escapedQ, $options: "i" } },
+          ],
+        })
+          .select("name email")
+          .limit(8)
+          .lean()
+      : []
     res.json({
       projects: projects.map((p) => ({
         id: p.slug,
@@ -55,12 +70,8 @@ router.get("/", async (req, res, next) => {
         title: t.title,
         type: "task",
       })),
-      members: members.map((user, index) =>
-        serializeMember(
-          user,
-          memberships.find((m) => m.userId._id.equals(user._id)),
-          0,
-        ),
+      members: members.map((user) =>
+        serializeMember(user, memberMap.get(user._id.toString()), 0),
       ),
     })
   } catch (error) {

@@ -12,6 +12,7 @@ import { User } from "../models/User.js"
 import { Milestone } from "../models/Milestone.js"
 import { Comment } from "../models/Comment.js"
 import { emitOrgEvent, createNotification } from "../services/notify.js"
+import { removeAttachment } from "../services/storage.js"
 
 const router = Router({ mergeParams: true })
 
@@ -62,24 +63,32 @@ router.get("/", async (req, res, next) => {
         .lean(),
       Project.countDocuments(filter),
     ])
-    const taskGroups = await Task.aggregate([
-      {
-        $match: {
-          organizationId: req.organization._id,
-          projectId: { $in: projects.map((p) => p._id) },
-        },
-      },
-      { $group: { _id: "$projectId", tasks: { $push: { status: "$status" } } } },
-    ])
+    const taskGroups = projects.length
+      ? await Task.aggregate([
+          {
+            $match: {
+              organizationId: req.organization._id,
+              projectId: { $in: projects.map((p) => p._id) },
+            },
+          },
+          {
+            $group: {
+              _id: "$projectId",
+              total: { $sum: 1 },
+              done: { $sum: { $cond: [{ $eq: ["$status", "Done"] }, 1, 0] } },
+            },
+          },
+        ])
+      : []
     const taskMap = Object.fromEntries(
-      taskGroups.map((g) => [g._id.toString(), g.tasks]),
+      taskGroups.map((g) => [g._id.toString(), { total: g.total, done: g.done }]),
     )
     res.json({
       projects: await Promise.all(
         projects.map((p) =>
           serializeProject(
             p,
-            taskMap[p._id.toString()] || [],
+            taskMap[p._id.toString()] || { total: 0, done: 0 },
             req.user._id.toString(),
           ),
         ),
@@ -119,6 +128,7 @@ router.post("/", requireRole("Owner", "Admin", "Manager", "Member"), async (req,
     })
     await Activity.create({
       organizationId: req.organization._id,
+      projectId: project._id,
       actorId: req.user._id,
       text: "created project",
       target: project.name,
@@ -141,7 +151,12 @@ router.get("/:projectId", async (req, res, next) => {
       findProjectQuery(req.organization._id, req.params.projectId),
     )
     if (!project) return res.status(404).json({ message: "Project not found" })
-    const tasks = await Task.find({ projectId: project._id })
+    const tasks = await Task.find({
+      organizationId: req.organization._id,
+      projectId: project._id,
+    })
+      .select("status")
+      .lean()
     res.json(await serializeProject(project, tasks, req.user._id.toString()))
   } catch (error) {
     next(error)
@@ -158,7 +173,16 @@ router.patch("/:projectId", requireRole("Owner", "Admin", "Manager"), async (req
     const rawDue = req.body.dueDate !== undefined ? req.body.dueDate : req.body.due
     if (name) {
       project.name = name.trim()
-      project.slug = slugify(name)
+      let nextSlug = slugify(name)
+      const slugConflict = await Project.exists({
+        organizationId: req.organization._id,
+        slug: nextSlug,
+        _id: { $ne: project._id },
+      })
+      if (slugConflict) {
+        nextSlug = `${nextSlug}-${Date.now()}`
+      }
+      project.slug = nextSlug
     }
     if (description !== undefined) project.description = description
     if (status) project.status = status
@@ -167,7 +191,12 @@ router.patch("/:projectId", requireRole("Owner", "Admin", "Manager"), async (req
     }
     if (archived !== undefined) project.archived = archived
     await project.save()
-    const tasks = await Task.find({ projectId: project._id })
+    const tasks = await Task.find({
+      organizationId: req.organization._id,
+      projectId: project._id,
+    })
+      .select("status")
+      .lean()
     const io = req.app.get("io")
     emitOrgEvent(io, req.organization._id.toString(), "project.updated", {
       id: project.slug,
@@ -184,12 +213,20 @@ router.delete("/:projectId", requireRole("Owner", "Admin"), async (req, res, nex
       findProjectQuery(req.organization._id, req.params.projectId),
     )
     if (!project) return res.status(404).json({ message: "Project not found" })
-    const tasks = await Task.find({ projectId: project._id }).select("_id attachments")
-    await Comment.deleteMany({ taskId: { $in: tasks.map((task) => task._id) } })
-    await Activity.deleteMany({ projectId: project._id })
-    await Milestone.deleteMany({ projectId: project._id })
-    await Task.deleteMany({ projectId: project._id })
+    const orgId = req.organization._id
+    const tasks = await Task.find({ organizationId: orgId, projectId: project._id })
+      .select("_id attachments")
+      .lean()
+    const attachmentsToRemove = tasks.flatMap((task) => task.attachments || [])
+    await Comment.deleteMany({
+      organizationId: orgId,
+      taskId: { $in: tasks.map((task) => task._id) },
+    })
+    await Activity.deleteMany({ organizationId: orgId, projectId: project._id })
+    await Milestone.deleteMany({ organizationId: orgId, projectId: project._id })
+    await Task.deleteMany({ organizationId: orgId, projectId: project._id })
     await project.deleteOne()
+    await Promise.allSettled(attachmentsToRemove.map((att) => removeAttachment(att)))
     res.json({ success: true })
   } catch (error) {
     next(error)

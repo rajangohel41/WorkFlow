@@ -111,7 +111,7 @@ router.post("/login", async (req, res, next) => {
     if (!email || typeof email !== "string" || !password || typeof password !== "string") {
       return res.status(401).json({ message: "Invalid email or password" })
     }
-    const user = await User.findOne({ email: email.toLowerCase() }).select(
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).select(
       "+passwordHash",
     )
     if (!user || !(await user.comparePassword(password))) {
@@ -488,8 +488,8 @@ router.post("/reset-password", async (req, res, next) => {
       }
     }
 
-    setAuthCookies(res, user._id.toString(), user.tokenVersion)
-    res.json({ success: true })
+    const { accessToken, refreshToken } = setAuthCookies(res, user._id.toString(), user.tokenVersion)
+    res.json({ success: true, accessToken, refreshToken })
   } catch (error) {
     next(error)
   }
@@ -511,8 +511,8 @@ router.post("/change-password", requireAuth, async (req, res, next) => {
     user.passwordHash = await hashPassword(newPassword)
     user.tokenVersion = (user.tokenVersion || 0) + 1
     await user.save()
-    setAuthCookies(res, user._id.toString(), user.tokenVersion)
-    res.json({ success: true })
+    const { accessToken, refreshToken } = setAuthCookies(res, user._id.toString(), user.tokenVersion)
+    res.json({ success: true, accessToken, refreshToken })
   } catch (error) {
     next(error)
   }

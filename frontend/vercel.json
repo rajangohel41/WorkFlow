@@ -9,6 +9,10 @@
       "destination": "https://workflow-backend-bay.vercel.app/api/v1/:path*"
     },
     {
+      "source": "/uploads/:path*",
+      "destination": "https://workflow-backend-bay.vercel.app/uploads/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

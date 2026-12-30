@@ -154,7 +154,7 @@ app.get("/uploads/:filename", requireAuth, async (req, res, next) => {
 
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${encodeURIComponent(attachment.name || filename)}"; filename*=UTF-8''${encodeURIComponent(attachment.name || filename)}"`,
+      `attachment; filename="${encodeURIComponent(attachment.name || filename)}"; filename*=UTF-8''${encodeURIComponent(attachment.name || filename)}`,
     )
     res.setHeader("Content-Type", attachment.mimeType || "application/octet-stream")
     res.setHeader("X-Content-Type-Options", "nosniff")

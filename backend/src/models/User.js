@@ -19,7 +19,7 @@ const userSchema = new mongoose.Schema(
       },
       select: false,
     },
-    googleId: { type: String, index: true, sparse: true },
+    googleId: { type: String, unique: true, sparse: true },
     title: { type: String, default: "" },
     avatarUrl: { type: String, default: "" },
     resetToken: { type: String, select: false },
@@ -35,11 +35,10 @@ const userSchema = new mongoose.Schema(
   { timestamps: true },
 )
 
-userSchema.pre("save", function normalizeEmail(next) {
+userSchema.pre("save", function normalizeEmail() {
   if (this.email) {
     this.email = this.email.toLowerCase().trim()
   }
-  next()
 })
 
 userSchema.methods.comparePassword = function comparePassword(password) {

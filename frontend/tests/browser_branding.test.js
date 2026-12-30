@@ -81,12 +81,17 @@ assert.ok(Array.isArray(feVercel.rewrites), "frontend rewrites must be an array"
 const apiRewrite = feVercel.rewrites.find((r) => r.source === "/api/v1/:path*")
 assert.ok(apiRewrite, "frontend rewrites must include /api/v1/:path* proxy")
 assert.equal(apiRewrite.destination, "https://workflow-backend-bay.vercel.app/api/v1/:path*")
+const uploadsRewrite = feVercel.rewrites.find((r) => r.source === "/uploads/:path*")
+assert.ok(uploadsRewrite, "frontend rewrites must include /uploads/:path* proxy")
+assert.equal(uploadsRewrite.destination, "https://workflow-backend-bay.vercel.app/uploads/:path*")
 const spaRewrite = feVercel.rewrites.find((r) => r.source === "/(.*)")
 assert.ok(spaRewrite, "frontend rewrites must include SPA fallback /(.*)")
 assert.equal(spaRewrite.destination, "/index.html")
 const apiIdx = feVercel.rewrites.indexOf(apiRewrite)
+const uploadsIdx = feVercel.rewrites.indexOf(uploadsRewrite)
 const spaIdx = feVercel.rewrites.indexOf(spaRewrite)
 assert.ok(apiIdx < spaIdx, "API rewrite must precede SPA fallback to prevent requests from being swallowed")
+assert.ok(uploadsIdx < spaIdx, "Uploads rewrite must precede SPA fallback to prevent attachment downloads from being swallowed")
 console.log("  [PASS] 4: frontend/vercel.json is valid and configures same-origin API proxy and SPA rewrites for Vite")
 
 // 5. backend/vercel.json verification

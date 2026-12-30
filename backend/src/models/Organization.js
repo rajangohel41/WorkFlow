@@ -83,7 +83,7 @@ const invitationSchema = new mongoose.Schema(
   { timestamps: true },
 )
 
-invitationSchema.pre("save", function normalizeInvitationEmail(next) {
+invitationSchema.pre("save", function normalizeInvitationEmail() {
   if (this.email) {
     this.email = this.email.toLowerCase().trim()
   }
@@ -93,7 +93,6 @@ invitationSchema.pre("save", function normalizeInvitationEmail(next) {
   if (this.invitedBy && !this.inviterId) {
     this.inviterId = this.invitedBy
   }
-  next()
 })
 
 invitationSchema.index(
