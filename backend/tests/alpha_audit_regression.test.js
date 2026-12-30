@@ -69,10 +69,12 @@ async function runUnitChecks() {
   assert.equal(Object.hasOwn(req.params, "$gt"), false)
 
   // googleAuth: reject unverified email and reject mock token outside NODE_ENV=test
-  const unverifiedMock = `mock-google-token-${JSON.stringify({
-    sub: "sub-unverified",
-    email: "unverified@example.com",
-  })}`
+  const unverifiedMock = `mock-google-token-${Buffer.from(
+    JSON.stringify({
+      sub: "sub-unverified",
+      email: "unverified@example.com",
+    }),
+  ).toString("base64")}`
   await assert.rejects(() => verifyGoogleIdToken(unverifiedMock), /verified/i)
 
   const prevEnv = process.env.NODE_ENV
