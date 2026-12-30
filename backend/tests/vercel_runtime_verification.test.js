@@ -125,33 +125,93 @@ try {
   assert.equal(h2Json.ok, true)
   console.log("  [PASS] 1: /health and /api/v1/health respond with 200 healthy")
 
-  // 2. Verify Serverless Entrypoint Structure
-  console.log("\n[TEST 2] backend/api/index.js exports server instance and skips sockets on Vercel")
+  // 2. Verify Serverless Entrypoint Structure & Prove initSocketServer() Is Never Called on Vercel
+  console.log("\n[TEST 2] backend/api/index.js guard, exports, and initSocketServer() invocation spy")
   const apiMod = await import("../api/index.js")
   assert.ok(apiMod.default, "api/index.js must have a default export")
+  const fs = await import("node:fs")
+  const path = await import("node:path")
   const { spawnSync } = await import("node:child_process")
-  const probeEnv = {
-    ...process.env,
-    NODE_ENV: "production",
-    VERCEL: "1",
-    JWT_ACCESS_SECRET: "a".repeat(32),
-    JWT_REFRESH_SECRET: "b".repeat(32),
+  const backendDir = new URL("..", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1")
+
+  // 2a: Static contract checks on backend/api/index.js and backend/src/index.js
+  const apiSrc = fs.readFileSync(path.join(backendDir, "api", "index.js"), "utf8")
+  const initCallsInApi = apiSrc.match(/\binitSocketServer\s*\(/g) || []
+  assert.equal(initCallsInApi.length, 1, "backend/api/index.js must contain exactly one initSocketServer() call")
+  const namedExports = apiSrc.match(/export\s*\{[^}]*\}/g) || []
+  assert.equal(namedExports.length, 1, "backend/api/index.js must contain exactly one named export declaration")
+  for (const sym of ["server", "app", "isVercelServerless"]) {
+    assert.ok(namedExports[0].includes(sym), `Named export must include ${sym}`)
   }
-  delete probeEnv.REDIS_URL
-  delete probeEnv.REDIS_CONNECTION_STRING
-  delete probeEnv.ENABLE_SERVERLESS_SOCKETS
-  delete probeEnv.ALLOW_IN_MEMORY_SOCKETS_IN_PROD
-  const probe = spawnSync(
-    process.execPath,
-    ["--input-type=module", "-e", "import * as mod from './api/index.js'; if (mod.isVercelServerless !== true || mod.app.get('io')) process.exit(2);"],
-    {
-      cwd: new URL("..", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1"),
-      env: probeEnv,
-      encoding: "utf8",
-    },
-  )
-  assert.equal(probe.status, 0, `api/index.js must not initialize Socket.IO/Redis on VERCEL=1 (stderr: ${probe.stderr})`)
-  console.log("  [PASS] 2: backend/api/index.js exports Express app and safely skips Socket.IO/Redis on VERCEL=1")
+  const defaultExports = apiSrc.match(/export\s+default\b/g) || []
+  assert.equal(defaultExports.length, 1, "backend/api/index.js must contain exactly one default export")
+  const statefulSrc = fs.readFileSync(path.join(backendDir, "src", "index.js"), "utf8")
+  assert.match(statefulSrc, /const io\s*=\s*initSocketServer\(server,\s*app\)/, "backend/src/index.js must still initialize Socket.IO for stateful hosting")
+
+  // 2b: Runtime ESM loader spy proving initSocketServer() is called 0 times when VERCEL=1 / VERCEL=true
+  //     (even when REDIS_URL is set) and exactly 1 time when ENABLE_SERVERLESS_SOCKETS=true (control check).
+  const spyCode = `
+    let calls = 0;
+    export function initSocketServer(_server, app) {
+      calls += 1;
+      globalThis.__INIT_SOCKET_CALLS__ = calls;
+      if (app) app.set("io", { mocked: true });
+      return { mocked: true, close: async () => {} };
+    }
+    export async function closeSocketServer() {}
+    export function getRedisClients() { return { pub: null, sub: null }; }
+  `
+  const spyDataUrl = `data:text/javascript;base64,${Buffer.from(spyCode).toString("base64")}`
+  const hooksCode = `
+    export async function resolve(specifier, context, nextResolve) {
+      if (specifier.endsWith("/sockets/index.js") || specifier === "../src/sockets/index.js") {
+        return { shortCircuit: true, url: ${JSON.stringify(spyDataUrl)} };
+      }
+      return nextResolve(specifier, context);
+    }
+  `
+  const hookRegisterUrl = `data:text/javascript;base64,${Buffer.from(
+    `import { register } from "node:module"; register(${JSON.stringify(
+      `data:text/javascript;base64,${Buffer.from(hooksCode).toString("base64")}`,
+    )});`,
+  ).toString("base64")}`
+
+  const runApiSpyProbe = (extraEnv) => {
+    const env = {
+      ...process.env,
+      NODE_ENV: "production",
+      JWT_ACCESS_SECRET: "a".repeat(32),
+      JWT_REFRESH_SECRET: "b".repeat(32),
+      ...extraEnv,
+    }
+    for (const k of ["REDIS_URL", "REDIS_CONNECTION_STRING", "ENABLE_SERVERLESS_SOCKETS", "ALLOW_IN_MEMORY_SOCKETS_IN_PROD", "VERCEL"]) {
+      if (!(k in extraEnv)) delete env[k]
+    }
+    return spawnSync(
+      process.execPath,
+      [
+        "--import",
+        hookRegisterUrl,
+        "--input-type=module",
+        "-e",
+        "import * as mod from './api/index.js'; console.log(JSON.stringify({ calls: globalThis.__INIT_SOCKET_CALLS__ || 0, isVercelServerless: mod.isVercelServerless, hasIo: Boolean(mod.app.get('io')) }));",
+      ],
+      { cwd: backendDir, env, encoding: "utf8" },
+    )
+  }
+
+  for (const [label, extraEnv, expected] of [
+    ["VERCEL=1 (no REDIS_URL)", { VERCEL: "1" }, { calls: 0, isVercelServerless: true, hasIo: false }],
+    ["VERCEL=true (no REDIS_URL)", { VERCEL: "true" }, { calls: 0, isVercelServerless: true, hasIo: false }],
+    ["VERCEL=1 (with REDIS_URL set)", { VERCEL: "1", REDIS_URL: "redis://127.0.0.1:6399" }, { calls: 0, isVercelServerless: true, hasIo: false }],
+    ["VERCEL=1 + ENABLE_SERVERLESS_SOCKETS=true (control)", { VERCEL: "1", ENABLE_SERVERLESS_SOCKETS: "true" }, { calls: 1, isVercelServerless: true, hasIo: true }],
+  ]) {
+    const res = runApiSpyProbe(extraEnv)
+    assert.equal(res.status, 0, `${label} failed (stderr: ${res.stderr})`)
+    const out = JSON.parse(res.stdout.trim().split("\n").pop())
+    assert.deepEqual(out, expected, `${label} produced unexpected result: ${res.stdout}`)
+  }
+  console.log("  [PASS] 2: initSocketServer() called 0 times on VERCEL=1/true (even with REDIS_URL) and 1 time on explicit opt-in; exports & src/index.js verified")
 
   // 3. Multi-Client Socket.IO Tenant Isolation & Cross-Client Delivery
   console.log("\n[TEST 3] Multi-client Socket.IO tenant isolation & event propagation")
