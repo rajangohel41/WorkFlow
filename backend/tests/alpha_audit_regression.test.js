@@ -376,6 +376,13 @@ async function run() {
     const readyApi = await request("/ready")
     assert.equal(readyApi.status, 200)
     assert.deepEqual(readyApi.data, { ok: true, status: "ready", db: "connected" })
+
+    // 10. GET /auth/me returns fresh in-memory accessToken (for cross-origin Socket.IO after refresh) and never refreshToken
+    const meWithToken = await request("/auth/me", { headers: ownerHeaders })
+    assert.equal(meWithToken.status, 200)
+    assert.equal(typeof meWithToken.data.accessToken, "string")
+    assert.ok(meWithToken.data.accessToken.length > 20)
+    assert.equal(meWithToken.data.refreshToken, undefined)
     console.log("  [PASS] 9")
 
     console.log("\n==================================================")

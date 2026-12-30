@@ -5,6 +5,9 @@ services:
       dockerfile: Dockerfile
     container_name: workflow-backend
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
     env_file:
       - .env
     expose:
@@ -17,13 +20,22 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   caddy:
     image: caddy:2-alpine
     container_name: workflow-caddy
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
@@ -33,6 +45,11 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   workflow_uploads:

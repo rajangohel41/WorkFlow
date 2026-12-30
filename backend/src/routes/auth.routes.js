@@ -369,9 +369,14 @@ router.get("/me", requireAuth, async (req, res, next) => {
         role: m.role,
         plan: m.organizationId.plan,
       }))
+    const accessToken = signAccessToken(
+      req.user._id.toString(),
+      req.user.tokenVersion || 0,
+    )
     res.json({
       user: serializeUser(req.user),
       organizations,
+      accessToken,
     })
   } catch (error) {
     next(error)
