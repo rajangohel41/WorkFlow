@@ -1,4 +1,6 @@
-FROM node:24-alpine
+# Use glibc-based Debian slim (multi-arch linux/amd64 + linux/arm64) so native
+# argon2 prebuilds load cleanly on both Oracle A1.Flex (ARM64) and E2.1.Micro (AMD64).
+FROM node:24-bookworm-slim
 
 WORKDIR /app
 ENV NODE_ENV=production

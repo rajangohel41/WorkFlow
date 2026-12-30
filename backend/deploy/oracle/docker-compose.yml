@@ -1,0 +1,40 @@
+services:
+  backend:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    container_name: workflow-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    expose:
+      - "5000"
+    volumes:
+      - workflow_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: workflow-caddy
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  workflow_uploads:
+  caddy_data:
+  caddy_config:
