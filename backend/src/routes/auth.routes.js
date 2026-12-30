@@ -233,6 +233,11 @@ router.post("/google", async (req, res, next) => {
       refreshToken,
     })
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        message: "An account with this email or Google account already exists.",
+      })
+    }
     if (error.status) {
       return res.status(error.status).json({ message: error.message })
     }
@@ -281,6 +286,11 @@ router.post("/google/link", requireAuth, async (req, res, next) => {
       user: serializeUser(user),
     })
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        message: "This Google account is already linked to another WorkFlow account.",
+      })
+    }
     if (error.status) {
       return res.status(error.status).json({ message: error.message })
     }

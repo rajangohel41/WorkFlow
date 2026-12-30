@@ -1,6 +1,23 @@
+const DB_UNAVAILABLE_ERROR_NAMES = new Set([
+  "MongooseServerSelectionError",
+  "MongoNetworkError",
+  "MongoNetworkTimeoutError",
+  "MongoNotConnectedError",
+  "MongoTopologyClosedError",
+])
+
 export function errorHandler(err, _req, res, next) {
   if (res.headersSent) {
     return next(err)
+  }
+  if (DB_UNAVAILABLE_ERROR_NAMES.has(err?.name)) {
+    if (process.env.NODE_ENV !== "test") {
+      console.error("[DB] Database connection error:", err.name)
+    }
+    return res.status(503).json({
+      message: "Service temporarily unavailable. Please try again shortly.",
+      code: "DB_UNAVAILABLE",
+    })
   }
   if (err?.name === "ValidationError") {
     return res.status(422).json({ message: err.message })
@@ -24,4 +41,3 @@ export function errorHandler(err, _req, res, next) {
       : err.message || "Internal server error"
   res.status(status).json({ message })
 }
-
