@@ -218,7 +218,6 @@ router.delete("/:projectId", requireRole("Owner", "Admin"), async (req, res, nex
       .select("_id attachments")
       .lean()
     const attachmentsToRemove = tasks.flatMap((task) => task.attachments || [])
-    await Promise.allSettled(attachmentsToRemove.map((att) => removeAttachment(att)))
     await Comment.deleteMany({
       organizationId: orgId,
       taskId: { $in: tasks.map((task) => task._id) },
@@ -227,6 +226,7 @@ router.delete("/:projectId", requireRole("Owner", "Admin"), async (req, res, nex
     await Milestone.deleteMany({ organizationId: orgId, projectId: project._id })
     await Task.deleteMany({ organizationId: orgId, projectId: project._id })
     await project.deleteOne()
+    await Promise.allSettled(attachmentsToRemove.map((att) => removeAttachment(att)))
     res.json({ success: true })
   } catch (error) {
     next(error)

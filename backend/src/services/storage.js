@@ -89,7 +89,7 @@ export async function streamPrivateBlob(blobUrl, res, attachment = {}) {
     res.setHeader("Content-Type", contentType)
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}"`,
+      `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
     )
     res.setHeader("Cache-Control", "private, no-cache, no-store, must-revalidate")
     res.setHeader("X-Content-Type-Options", "nosniff")
