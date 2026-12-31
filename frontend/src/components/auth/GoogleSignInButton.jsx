@@ -45,7 +45,8 @@ export function GoogleSignInButton({
 }) {
   const [loading, setLoading] = useState(false)
   const [gsiReady, setGsiReady] = useState(false)
-  const hiddenBtnRef = useRef(null)
+  const wrapperRef = useRef(null)
+  const gsiBtnRef = useRef(null)
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -135,14 +136,19 @@ export function GoogleSignInButton({
         })
         setGsiReady(true)
 
-        // Render hidden official Google button to trigger programmatic click
-        if (hiddenBtnRef.current) {
-          window.google.accounts.id.renderButton(hiddenBtnRef.current, {
+        // Render Google's official button directly inside a contained wrapper
+        // (avoids hidden 0x0 iframe compositor artifacts and cross-origin click blocks)
+        if (gsiBtnRef.current) {
+          gsiBtnRef.current.innerHTML = ""
+          const containerWidth = wrapperRef.current?.clientWidth || 360
+          window.google.accounts.id.renderButton(gsiBtnRef.current, {
             type: "standard",
             theme: "outline",
             size: "large",
-            text: "signin_with",
-            width: 250,
+            text: "continue_with",
+            shape: "rectangular",
+            logo_alignment: "left",
+            width: Math.min(400, Math.max(220, containerWidth)),
           })
         }
       } catch (e) {
@@ -181,21 +187,12 @@ export function GoogleSignInButton({
 
     if (loading) return
 
-    // Trigger Google prompt or hidden button click
+    // Fallback when custom button is clicked before native button renders
     if (window.google?.accounts?.id) {
       try {
-        // Try clicking the rendered button first for best popup UX
-        if (hiddenBtnRef.current) {
-          const btn = hiddenBtnRef.current.querySelector('[role="button"]')
-          if (btn) {
-            btn.click()
-            return
-          }
-        }
         window.google.accounts.id.prompt((notification) => {
-          if (notification.isNotDisplayed()) {
-            // If One Tap was not displayed, simulate button click or inform user
-            console.log("GIS prompt not displayed:", notification.getNotDisplayedReason())
+          if (notification.isNotDisplayed() && onError) {
+            onError("Google Sign-In prompt could not be displayed. Please try again.")
           }
         })
       } catch (err) {
@@ -212,47 +209,56 @@ export function GoogleSignInButton({
   }
 
   return (
-    <div className="google-auth-wrapper" style={{ width: "100%", margin: "0.5rem 0" }}>
-      {/* Hidden container for Google's native button */}
+    <div
+      ref={wrapperRef}
+      className="google-auth-wrapper"
+      style={{
+        position: "relative",
+        width: "100%",
+        margin: "0.5rem 0",
+        display: "flex",
+        justifyContent: "center",
+        minHeight: "42px",
+      }}
+    >
+      {/* Official Google Identity Services button */}
       <div
-        ref={hiddenBtnRef}
+        ref={gsiBtnRef}
         style={{
-          position: "absolute",
-          opacity: 0,
-          pointerEvents: "none",
-          width: 0,
-          height: 0,
-          overflow: "hidden",
+          display: gsiReady && !loading ? "flex" : "none",
+          justifyContent: "center",
+          width: "100%",
         }}
-        aria-hidden="true"
       />
 
-      <button
-        type="button"
-        className="btn btn-secondary full google-btn"
-        onClick={handleClick}
-        disabled={loading}
-        aria-label={text}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: "0.625rem",
-          fontWeight: 500,
-          backgroundColor: "var(--surface, #ffffff)",
-          border: "1px solid var(--border, #e2e8f0)",
-          color: "var(--text, #0f172a)",
-          boxShadow: "0 1px 2px rgba(0, 0, 0, 0.05)",
-          height: "42px",
-          borderRadius: "8px",
-          width: "100%",
-          cursor: loading ? "wait" : "pointer",
-          transition: "all 0.15s ease",
-        }}
-      >
-        <GoogleIcon size={18} />
-        <span>{loading ? "Connecting to Google..." : text}</span>
-      </button>
+      {(!gsiReady || loading) && (
+        <button
+          type="button"
+          className="btn btn-secondary full google-btn"
+          onClick={handleClick}
+          disabled={loading}
+          aria-label={text}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "0.625rem",
+            fontWeight: 500,
+            backgroundColor: "var(--surface, #ffffff)",
+            border: "1px solid var(--border, #e2e8f0)",
+            color: "var(--text, #0f172a)",
+            boxShadow: "0 1px 2px rgba(0, 0, 0, 0.05)",
+            height: "42px",
+            borderRadius: "8px",
+            width: "100%",
+            cursor: loading ? "wait" : "pointer",
+            transition: "all 0.15s ease",
+          }}
+        >
+          <GoogleIcon size={18} />
+          <span>{loading ? "Connecting to Google..." : text}</span>
+        </button>
+      )}
     </div>
   )
 }

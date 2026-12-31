@@ -10,6 +10,8 @@ const calendarEventSchema = new mongoose.Schema(
     },
     title: { type: String, required: true },
     day: { type: Number, required: true, min: 1, max: 31 },
+    month: { type: Number, min: 1, max: 12 },
+    year: { type: Number, min: 2000, max: 2100 },
     time: { type: String, default: "" },
     color: { type: String, default: "indigo" },
     projectId: { type: mongoose.Schema.Types.ObjectId, ref: "Project" },

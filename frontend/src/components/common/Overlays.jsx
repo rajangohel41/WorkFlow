@@ -417,9 +417,12 @@ export function CreateModal() {
         });
         setCreateModal(null);
       } else if (type === "event") {
+        const now = new Date();
         await createCalendarEvent.mutateAsync({
           title: data.title,
           day: Number(data.day),
+          month: data.month ? Number(data.month) : now.getMonth() + 1,
+          year: data.year ? Number(data.year) : now.getFullYear(),
           time: data.time,
           // data.project holds the project slug (option value is project.id which is the slug)
           projectSlug: data.project || undefined,

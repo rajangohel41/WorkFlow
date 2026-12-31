@@ -9,8 +9,12 @@ import { queryKeys } from "./queryKeys.js"
 let _socket = null
 let _socketOrgId = null
 let _socketToken = null
+let _socketDisabled = false
 
 function getOrCreateSocket(socketUrl, organizationId, authToken) {
+  if (_socketDisabled) {
+    return null
+  }
   // Reuse an in-flight or connected socket for the same organization and auth token.
   if (
     _socket &&
@@ -27,6 +31,8 @@ function getOrCreateSocket(socketUrl, organizationId, authToken) {
     _socketOrgId = null
     _socketToken = null
   }
+  let hasConnectedOnce = false
+  let initialFailures = 0
   const socket = io(socketUrl, {
     withCredentials: true,
     transports: ["websocket", "polling"],
@@ -38,6 +44,21 @@ function getOrCreateSocket(socketUrl, organizationId, authToken) {
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,
+  })
+  socket.on("connect", () => {
+    hasConnectedOnce = true
+    initialFailures = 0
+  })
+  socket.on("connect_error", () => {
+    if (!hasConnectedOnce) {
+      initialFailures += 1
+      // Serverless hosts (e.g. Vercel Functions) do not run persistent Socket.IO.
+      // Stop infinite polling after 2 failed initial handshakes.
+      if (initialFailures >= 2) {
+        _socketDisabled = true
+        socket.disconnect()
+      }
+    }
   })
   _socket = socket
   _socketOrgId = organizationId
@@ -53,6 +74,7 @@ export function useSocket() {
 
   useEffect(() => {
     if (!organizationId) return
+    if (import.meta.env.VITE_ENABLE_SOCKETS === "false") return
 
     const socketUrl =
       import.meta.env.VITE_SOCKET_URL ||
@@ -60,6 +82,7 @@ export function useSocket() {
 
     const authToken = getAuthToken()
     const socket = getOrCreateSocket(socketUrl, organizationId, authToken)
+    if (!socket) return
     activeRef.current = true
 
     const onConnect = () => {
@@ -164,4 +187,5 @@ export function disconnectSocket() {
     _socketOrgId = null
     _socketToken = null
   }
+  _socketDisabled = false
 }
