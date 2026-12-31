@@ -46,6 +46,12 @@ const signupSchema = z.object({
       (value) => strongPasswordRegex.test(value),
       "Password must include uppercase, lowercase, a number, and a symbol",
     ),
+  terms: z
+    .boolean()
+    .refine(
+      (value) => value === true,
+      "Please agree to the Terms of Service and Privacy Policy",
+    ),
 });
 
 function AuthCard({ eyebrow, title, subtitle, children }) {
@@ -192,6 +198,7 @@ export function LoginPage() {
       subtitle="Enter your details to continue to WorkFlow."
     >
       <form
+        noValidate
         onSubmit={handleSubmit(async (values) => {
           setFormError("");
           try {
@@ -203,12 +210,13 @@ export function LoginPage() {
           }
         })}
       >
-        <Field label="Email address" error={errors.email?.message}>
+        <Field label="Email address" required error={errors.email?.message}>
           <div className="input-icon">
             <Mail size={17} />
             <input
-              className="input"
+              className={`input ${errors.email ? "input-invalid" : ""}`}
               type="email"
+              aria-invalid={errors.email ? "true" : undefined}
               placeholder="you@company.com"
               {...register("email")}
             />
@@ -220,11 +228,13 @@ export function LoginPage() {
               Password <Link to="/forgot-password">Forgot password?</Link>
             </span>
           }
+          required
           error={errors.password?.message}
         >
           <PasswordInput
             placeholder="••••••••"
             autoComplete="current-password"
+            aria-invalid={errors.password ? "true" : undefined}
             {...register("password")}
           />
         </Field>
@@ -365,7 +375,8 @@ export function SignupPage() {
       subtitle="Join teams doing their best work with WorkFlow."
     >
       <form
-        onSubmit={handleSubmit(async (values) => {
+        noValidate
+        onSubmit={handleSubmit(async ({ terms: _terms, ...values }) => {
           setFormError("");
           try {
             notifyLogin();
@@ -383,36 +394,52 @@ export function SignupPage() {
           }
         })}
       >
-        <Field label="Full name" error={errors.name?.message}>
+        <Field label="Full name" required error={errors.name?.message}>
           <input
-            className="input"
+            className={`input ${errors.name ? "input-invalid" : ""}`}
+            aria-invalid={errors.name ? "true" : undefined}
             placeholder="Jane Smith"
             {...register("name")}
           />
         </Field>
-        <Field label="Work email" error={errors.email?.message}>
+        <Field label="Work email" required error={errors.email?.message}>
           <input
-            className="input"
+            className={`input ${errors.email ? "input-invalid" : ""}`}
             type="email"
+            aria-invalid={errors.email ? "true" : undefined}
             placeholder="you@company.com"
             {...register("email")}
           />
         </Field>
         <Field
           label="Password"
+          required
           hint="Use at least 8 characters with uppercase, lowercase, a number, and a symbol."
           error={errors.password?.message}
         >
           <PasswordInput
             placeholder="Create a strong password"
             autoComplete="new-password"
+            aria-invalid={errors.password ? "true" : undefined}
             {...register("password")}
           />
         </Field>
         <label className="remember">
-          <input type="checkbox" required />I agree to the Terms of Service and
-          Privacy Policy
+          <input
+            type="checkbox"
+            aria-invalid={errors.terms ? "true" : undefined}
+            {...register("terms")}
+          />
+          <span>
+            I agree to the Terms of Service and Privacy Policy{" "}
+            <span className="required-mark" aria-hidden="true">*</span>
+          </span>
         </label>
+        {errors.terms && (
+          <p className="form-error" role="alert" style={{ marginTop: "-6px", marginBottom: "8px" }}>
+            {errors.terms.message}
+          </p>
+        )}
         {formError && <p className="form-error">{formError}</p>}
         <Button type="submit" className="full" loading={isSubmitting}>
           Create account <ArrowRight size={16} />
