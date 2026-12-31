@@ -311,7 +311,17 @@ export function useWorkflowMutations() {
 
   const deleteProject = useMutation({
     mutationFn: (id) => projectService.remove(id),
-    onSuccess: () => {
+    onSuccess: (_data, deletedId) => {
+      queryClient.setQueriesData({ queryKey: ["projects"] }, (old) => {
+        if (!old?.projects) return old
+        return {
+          ...old,
+          projects: old.projects.filter(
+            (p) => p.id !== deletedId && p._id !== deletedId,
+          ),
+          total: typeof old.total === "number" ? Math.max(0, old.total - 1) : old.total,
+        }
+      })
       queryClient.invalidateQueries({ queryKey: ["projects"] })
       queryClient.invalidateQueries({ queryKey: ["tasks"] })
       queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
