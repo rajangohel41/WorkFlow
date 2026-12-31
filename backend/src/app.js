@@ -204,10 +204,13 @@ api.use("/users", userRoutes)
 api.use("/calendar", calendarRoutes)
 
 async function readinessHandler(_req, res) {
-  if (mongoose.connection.readyState !== 1) {
-    return res.status(503).json({ ok: false, status: "not_ready", db: "disconnected" })
-  }
   try {
+    if (mongoose.connection.readyState !== 1) {
+      await connectDb()
+    }
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ ok: false, status: "not_ready", db: "disconnected" })
+    }
     await mongoose.connection.db.admin().ping()
     return res.json({ ok: true, status: "ready", db: "connected" })
   } catch {

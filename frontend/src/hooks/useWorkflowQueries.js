@@ -19,6 +19,7 @@ export function useMe(enabled = true) {
     queryFn: () => authService.me(),
     enabled,
     retry: false,
+    refetchOnWindowFocus: false,
   })
 }
 
