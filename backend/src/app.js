@@ -203,12 +203,6 @@ api.use("/search", searchRoutes)
 api.use("/users", userRoutes)
 api.use("/calendar", calendarRoutes)
 
-app.use("/api/v1", api)
-
-api.use((_req, res) => {
-  res.status(404).json({ message: "API endpoint not found" })
-})
-
 async function readinessHandler(_req, res) {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({ ok: false, status: "not_ready", db: "disconnected" })
@@ -221,10 +215,19 @@ async function readinessHandler(_req, res) {
   }
 }
 
-app.get("/health", (req, res) => res.json({ ok: true, status: "healthy", realtime: Boolean(req.app.get("io")) }))
-app.get("/api/v1/health", (req, res) => res.json({ ok: true, status: "healthy", realtime: Boolean(req.app.get("io")) }))
+const healthHandler = (req, res) =>
+  res.json({ ok: true, status: "healthy", realtime: Boolean(req.app.get("io")) })
+
+api.get("/health", healthHandler)
+api.get("/ready", readinessHandler)
+api.use((_req, res) => {
+  res.status(404).json({ message: "API endpoint not found" })
+})
+
+app.use("/api/v1", api)
+
+app.get("/health", healthHandler)
 app.get("/ready", readinessHandler)
-app.get("/api/v1/ready", readinessHandler)
 app.get("/", (_req, res) => res.json({ name: "WorkFlow API", version: "1.0.0", status: "healthy" }))
 
 app.use(errorHandler)
