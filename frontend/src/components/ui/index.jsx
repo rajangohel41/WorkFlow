@@ -89,18 +89,33 @@ export function PageHeader({ title, subtitle, actions }) {
   )
 }
 
-export function Field({ label, error, hint, required, children }) {
+export function Field({ label, labelAction, error, hint, required, children }) {
   return (
     <label className="field">
-      <span>
-        {label}
-        {required && (
-          <span className="required-mark" aria-hidden="true">
-            {" "}
-            *
+      {labelAction ? (
+        <span className="label-row">
+          <span>
+            {label}
+            {required && (
+              <span className="required-mark" aria-hidden="true">
+                {" "}
+                *
+              </span>
+            )}
           </span>
-        )}
-      </span>
+          {labelAction}
+        </span>
+      ) : (
+        <span>
+          {label}
+          {required && (
+            <span className="required-mark" aria-hidden="true">
+              {" "}
+              *
+            </span>
+          )}
+        </span>
+      )}
       {children}
       {error ? (
         <small className="error" role="alert">

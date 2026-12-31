@@ -351,7 +351,7 @@ router.post("/invitations/:token/reject", requireAuth, async (req, res, next) =>
     const invitation = await Invitation.findOneAndUpdate(
       { _id: existing._id, status: "pending", expiresAt: { $gt: new Date() } },
       { $set: { status: "rejected", rejectedAt: new Date() } },
-      { new: true },
+      { returnDocument: "after" },
     )
     if (!invitation) return res.status(410).json({ message: "Invitation is no longer pending" })
     const activity = await Activity.create({
@@ -472,7 +472,7 @@ router.post("/invitations/:token/accept", requireAuth, async (req, res, next) =>
     const claimed = await Invitation.findOneAndUpdate(
       { _id: invitation._id, status: "pending", expiresAt: { $gt: new Date() } },
       { $set: { status: "accepted", acceptedAt: new Date() } },
-      { new: true },
+      { returnDocument: "after" },
     )
     if (!claimed) {
       return res.status(410).json({ message: "Invitation is no longer pending" })
@@ -507,7 +507,7 @@ router.post("/invitations/:token/accept", requireAuth, async (req, res, next) =>
         role: invitation.role,
         status: "Active",
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: "after" },
     )
 
     const org = await Organization.findById(invitation.organizationId)
