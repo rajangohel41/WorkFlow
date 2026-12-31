@@ -10,6 +10,30 @@ let _socket = null
 let _socketOrgId = null
 let _socketToken = null
 let _socketDisabled = false
+let _healthRealtimeChecked = false
+let _serverSupportsRealtime = null
+const POLL_INTERVAL_MS = 20_000
+
+async function detectServerRealtime() {
+  if (_healthRealtimeChecked) return _serverSupportsRealtime
+  _healthRealtimeChecked = true
+  try {
+    const res = await fetch("/api/v1/health", { credentials: "include" })
+    if (res.ok) {
+      const data = await res.json()
+      if (typeof data?.realtime === "boolean") {
+        _serverSupportsRealtime = data.realtime
+        if (!data.realtime) {
+          _socketDisabled = true
+        }
+        return data.realtime
+      }
+    }
+  } catch {
+    // Fall back to direct Socket.IO handshake attempt
+  }
+  return null
+}
 
 function getOrCreateSocket(socketUrl, organizationId, authToken) {
   if (_socketDisabled) {
@@ -74,106 +98,160 @@ export function useSocket() {
 
   useEffect(() => {
     if (!organizationId) return
-    if (import.meta.env.VITE_ENABLE_SOCKETS === "false") return
 
-    const socketUrl =
-      import.meta.env.VITE_SOCKET_URL ||
-      (import.meta.env.DEV ? "http://localhost:5000" : "https://workflow-backend-bay.vercel.app")
+    let cancelled = false
+    let pollTimer = null
+    let cleanupSocket = null
 
-    const authToken = getAuthToken()
-    const socket = getOrCreateSocket(socketUrl, organizationId, authToken)
-    if (!socket) return
-    activeRef.current = true
-
-    const onConnect = () => {
-      // Re-join org room on every (re)connect
-      socket.emit("joinOrganization", organizationId)
+    const startPollingFallback = () => {
+      if (pollTimer || cancelled) return
+      pollTimer = window.setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return
+        queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
+        queryClient.invalidateQueries({ queryKey: ["tasks"] })
+        queryClient.invalidateQueries({ queryKey: ["projects"] })
+        queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
+      }, POLL_INTERVAL_MS)
     }
 
-    const invalidateTasks = () => {
-      queryClient.invalidateQueries({ queryKey: ["tasks"] })
-      queryClient.invalidateQueries({ queryKey: ["task"] })
-      queryClient.invalidateQueries({ queryKey: ["projects"] })
-      queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
-      queryClient.invalidateQueries({ queryKey: ["analytics", "overview"] })
+    const setup = async () => {
+      if (import.meta.env.VITE_ENABLE_SOCKETS === "false") {
+        startPollingFallback()
+        return
+      }
+
+      // On Vercel Serverless, /api/v1/health reports realtime: false.
+      // Check once in production to avoid any failed /socket.io requests and
+      // immediately switch to lightweight visibility-aware background sync.
+      if (!import.meta.env.DEV) {
+        const supportsRealtime = await detectServerRealtime()
+        if (cancelled) return
+        if (supportsRealtime === false) {
+          startPollingFallback()
+          return
+        }
+      }
+
+      const socketUrl =
+        import.meta.env.VITE_SOCKET_URL ||
+        (import.meta.env.DEV ? "http://localhost:5000" : "https://workflow-backend-bay.vercel.app")
+
+      const authToken = getAuthToken()
+      const socket = getOrCreateSocket(socketUrl, organizationId, authToken)
+      if (!socket) {
+        startPollingFallback()
+        return
+      }
+      activeRef.current = true
+
+      const onConnect = () => {
+        // Re-join org room on every (re)connect
+        socket.emit("joinOrganization", organizationId)
+      }
+
+      const onFallbackCheck = () => {
+        if (_socketDisabled) {
+          startPollingFallback()
+        }
+      }
+
+      const invalidateTasks = () => {
+        queryClient.invalidateQueries({ queryKey: ["tasks"] })
+        queryClient.invalidateQueries({ queryKey: ["task"] })
+        queryClient.invalidateQueries({ queryKey: ["projects"] })
+        queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
+        queryClient.invalidateQueries({ queryKey: ["analytics", "overview"] })
+      }
+
+      const invalidateComments = () => {
+        queryClient.invalidateQueries({ queryKey: ["task"] })
+        queryClient.invalidateQueries({ queryKey: ["tasks"] })
+      }
+
+      const invalidateAll = () => {
+        queryClient.invalidateQueries({ queryKey: ["tasks"] })
+        queryClient.invalidateQueries({ queryKey: ["task"] })
+        queryClient.invalidateQueries({ queryKey: ["projects"] })
+        queryClient.invalidateQueries({ queryKey: ["project-activity"] })
+        queryClient.invalidateQueries({ queryKey: ["milestones"] })
+        queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
+        queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
+      }
+
+      const invalidateMembers = () => {
+        queryClient.invalidateQueries({ queryKey: queryKeys.members })
+        queryClient.invalidateQueries({ queryKey: queryKeys.invitations })
+        queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
+        queryClient.invalidateQueries({ queryKey: queryKeys.organizations })
+        queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
+      }
+
+      const invalidateNotifications = () => {
+        queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
+        queryClient.invalidateQueries({ queryKey: queryKeys.invitations })
+        queryClient.invalidateQueries({ queryKey: queryKeys.members })
+      }
+
+      const invalidateActivities = (event) => {
+        queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
+        queryClient.invalidateQueries({ queryKey: ["projects"] })
+        queryClient.invalidateQueries({
+          queryKey: event?.projectId
+            ? queryKeys.projectActivity(event.projectId)
+            : ["project-activity"],
+        })
+      }
+
+      const eventHandlers = [
+        ["task.created", invalidateTasks],
+        ["task.updated", invalidateTasks],
+        ["task.deleted", invalidateTasks],
+        ["task.assigned", invalidateTasks],
+        ["comment.created", invalidateComments],
+        ["comment.updated", invalidateComments],
+        ["comment.deleted", invalidateComments],
+        ["project.updated", invalidateAll],
+        ["notification.created", invalidateNotifications],
+        ["notification.read", invalidateNotifications],
+        ["member.added", invalidateMembers],
+        ["member.updated", invalidateMembers],
+        ["member.removed", invalidateMembers],
+        ["invitation.created", invalidateMembers],
+        ["invitation.accepted", invalidateMembers],
+        ["activity.created", invalidateActivities],
+      ]
+
+      // Register listeners
+      socket.on("connect", onConnect)
+      socket.on("connect_error", onFallbackCheck)
+      for (const [ev, fn] of eventHandlers) {
+        socket.on(ev, fn)
+      }
+
+      // If socket is already connected, join org room immediately
+      if (socket.connected) {
+        socket.emit("joinOrganization", organizationId)
+      }
+
+      cleanupSocket = () => {
+        socket.off("connect", onConnect)
+        socket.off("connect_error", onFallbackCheck)
+        for (const [ev, fn] of eventHandlers) {
+          socket.off(ev, fn)
+        }
+        activeRef.current = false
+      }
     }
 
-    const invalidateComments = () => {
-      queryClient.invalidateQueries({ queryKey: ["task"] })
-      queryClient.invalidateQueries({ queryKey: ["tasks"] })
-    }
-
-    const invalidateAll = () => {
-      queryClient.invalidateQueries({ queryKey: ["tasks"] })
-      queryClient.invalidateQueries({ queryKey: ["task"] })
-      queryClient.invalidateQueries({ queryKey: ["projects"] })
-      queryClient.invalidateQueries({ queryKey: ["project-activity"] })
-      queryClient.invalidateQueries({ queryKey: ["milestones"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
-      queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
-    }
-
-    const invalidateMembers = () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.members })
-      queryClient.invalidateQueries({ queryKey: queryKeys.invitations })
-      queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
-      queryClient.invalidateQueries({ queryKey: queryKeys.organizations })
-      queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
-    }
-
-    const invalidateNotifications = () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
-      queryClient.invalidateQueries({ queryKey: queryKeys.invitations })
-      queryClient.invalidateQueries({ queryKey: queryKeys.members })
-    }
-
-    const invalidateActivities = (event) => {
-      queryClient.invalidateQueries({ queryKey: ["analytics", "dashboard"] })
-      queryClient.invalidateQueries({ queryKey: ["projects"] })
-      queryClient.invalidateQueries({
-        queryKey: event?.projectId
-          ? queryKeys.projectActivity(event.projectId)
-          : ["project-activity"],
-      })
-    }
-
-    const eventHandlers = [
-      ["task.created", invalidateTasks],
-      ["task.updated", invalidateTasks],
-      ["task.deleted", invalidateTasks],
-      ["task.assigned", invalidateTasks],
-      ["comment.created", invalidateComments],
-      ["comment.updated", invalidateComments],
-      ["comment.deleted", invalidateComments],
-      ["project.updated", invalidateAll],
-      ["notification.created", invalidateNotifications],
-      ["notification.read", invalidateNotifications],
-      ["member.added", invalidateMembers],
-      ["member.updated", invalidateMembers],
-      ["member.removed", invalidateMembers],
-      ["invitation.created", invalidateMembers],
-      ["invitation.accepted", invalidateMembers],
-      ["activity.created", invalidateActivities],
-    ]
-
-    // Register listeners
-    socket.on("connect", onConnect)
-    for (const [ev, fn] of eventHandlers) {
-      socket.on(ev, fn)
-    }
-
-    // If socket is already connected, join org room immediately
-    if (socket.connected) {
-      socket.emit("joinOrganization", organizationId)
-    }
+    setup()
 
     return () => {
-      // Clean up listeners on unmount
-      socket.off("connect", onConnect)
-      for (const [ev, fn] of eventHandlers) {
-        socket.off(ev, fn)
+      cancelled = true
+      if (pollTimer) {
+        window.clearInterval(pollTimer)
+        pollTimer = null
       }
-      activeRef.current = false
+      if (cleanupSocket) cleanupSocket()
     }
   }, [organizationId, queryClient])
 }
@@ -188,4 +266,6 @@ export function disconnectSocket() {
     _socketToken = null
   }
   _socketDisabled = false
+  _healthRealtimeChecked = false
+  _serverSupportsRealtime = null
 }
