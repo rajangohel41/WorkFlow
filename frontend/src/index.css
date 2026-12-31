@@ -837,9 +837,13 @@ kbd { border: 1px solid var(--border); border-radius: 5px; background: var(--sur
   /* Auth forms touch optimization */
   .auth-main {
     padding: 20px 14px !important;
+    min-width: 0;
+    overflow-x: hidden;
   }
   .auth-card {
     width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0;
     margin-top: 12px !important;
   }
   .auth-card > h2 {

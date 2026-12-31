@@ -140,7 +140,7 @@ export function GoogleSignInButton({
         // (avoids hidden 0x0 iframe compositor artifacts and cross-origin click blocks)
         if (gsiBtnRef.current) {
           gsiBtnRef.current.innerHTML = ""
-          const containerWidth = wrapperRef.current?.clientWidth || 360
+          const containerWidth = wrapperRef.current?.clientWidth || 320
           window.google.accounts.id.renderButton(gsiBtnRef.current, {
             type: "standard",
             theme: "outline",
@@ -148,7 +148,7 @@ export function GoogleSignInButton({
             text: "continue_with",
             shape: "rectangular",
             logo_alignment: "left",
-            width: Math.min(400, Math.max(220, containerWidth)),
+            width: Math.min(360, Math.max(200, containerWidth - 2)),
           })
         }
       } catch (e) {
@@ -215,6 +215,8 @@ export function GoogleSignInButton({
       style={{
         position: "relative",
         width: "100%",
+        maxWidth: "100%",
+        overflow: "hidden",
         margin: "0.5rem 0",
         display: "flex",
         justifyContent: "center",

@@ -9,6 +9,7 @@ import {
 import { useAppStore } from "../store/useAppStore.js";
 import { useMe } from "../hooks/useWorkflowQueries.js";
 import { disconnectSocket } from "../hooks/useSocket.js";
+import { queryKeys } from "../hooks/queryKeys.js";
 
 const ErrorPage = lazy(() => import("../pages/ErrorPage.jsx"));
 
@@ -22,7 +23,16 @@ export function AuthProvider({ children }) {
       setOrganizationId(null);
       disconnectSocket();
       clearAuth();
-      queryClient.clear();
+      // Remove protected workspace caches without wiping queryKeys.me in-flight
+      // (calling queryClient.clear() during an active /auth/me 401 resets useMe
+      // back to isLoading: true and causes an infinite 401 -> refresh -> clear loop)
+      queryClient.removeQueries({
+        predicate: (query) =>
+          !(
+            query.queryKey[0] === queryKeys.me[0] &&
+            query.queryKey[1] === queryKeys.me[1]
+          ),
+      });
     });
   }, [clearAuth, queryClient]);
 
