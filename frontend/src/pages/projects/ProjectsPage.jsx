@@ -16,6 +16,7 @@ import {
   IconButton,
   PageHeader,
   ProgressBar,
+  Skeleton,
 } from "../../components/ui/index.jsx"
 
 export default function ProjectsPage() {
@@ -117,8 +118,15 @@ export default function ProjectsPage() {
         </div>
       </div>
       {isLoading ? (
-        <div className="loading-state">
-          <p>Loading projects...</p>
+        <div className="project-grid" aria-busy="true" aria-label="Loading projects">
+          {[1, 2, 3].map((n) => (
+            <Card className="project-card skeleton-card" key={n}>
+              <Skeleton className="skeleton-line skeleton-short" />
+              <Skeleton className="skeleton-line skeleton-title" />
+              <Skeleton className="skeleton-line" />
+              <Skeleton className="skeleton-line skeleton-bar" />
+            </Card>
+          ))}
         </div>
       ) : filtered.length === 0 ? (
         <div className="empty-state">

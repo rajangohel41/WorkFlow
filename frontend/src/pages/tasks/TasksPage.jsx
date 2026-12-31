@@ -20,6 +20,7 @@ import {
   Button,
   IconButton,
   PageHeader,
+  Skeleton,
 } from "../../components/ui/index.jsx"
 import { getTaskStatusPermission } from "../../utils/taskPermissions.js"
 
@@ -39,7 +40,7 @@ export default function TasksPage() {
   const setCreateModal = useAppStore((state) => state.setCreateModal)
   const addToast = useAppStore((state) => state.addToast)
 
-  const { data: tasksData } = useTasks()
+  const { data: tasksData, isLoading: tasksLoading } = useTasks()
   const { data: projectsData } = useProjects()
   const { data: membersData } = useMembers()
   const { updateTask, deleteTask } = useWorkflowMutations()
@@ -355,7 +356,15 @@ export default function TasksPage() {
             </tr>
           </thead>
           <tbody>
-            {shown.map((task) => (
+            {tasksLoading
+              ? [1, 2, 3, 4, 5].map((n) => (
+                  <tr key={`skeleton-${n}`} aria-hidden="true">
+                    <td colSpan={8}>
+                      <Skeleton className="skeleton-line skeleton-row" />
+                    </td>
+                  </tr>
+                ))
+              : shown.map((task) => (
               <tr key={task.id} onClick={() => setTask(task)}>
                 <td onClick={(event) => event.stopPropagation()}>
                   <input
@@ -401,7 +410,7 @@ export default function TasksPage() {
             ))}
           </tbody>
         </table>
-        {shown.length === 0 && (
+        {!tasksLoading && shown.length === 0 && (
           <div className="empty-state">
             <h3>No tasks</h3>
             <p>No tasks match your filters.</p>

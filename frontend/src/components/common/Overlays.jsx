@@ -371,15 +371,72 @@ export function CreateModal() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
 
   if (!type) return null;
 
+  const clearFieldError = (name) => {
+    setFieldErrors((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  };
+
+  const validateModal = (data, formEl) => {
+    const errs = {};
+    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (type === "invite") {
+      const email = String(data.email || "").trim();
+      if (!email) errs.email = "Email address is required.";
+      else if (!emailRe.test(email)) errs.email = "Enter a valid email address.";
+    } else if (type === "workspace") {
+      const name = String(data.name || "").trim();
+      if (!name) errs.name = "Workspace name is required.";
+      else if (name.length > 100) errs.name = "Workspace name must be 100 characters or fewer.";
+    } else if (type === "event") {
+      const title = String(data.title || "").trim();
+      if (!title) errs.title = "Event title is required.";
+      else if (title.length > 200) errs.title = "Event title must be 200 characters or fewer.";
+      const dayNum = Number(data.day);
+      if (!data.day || !Number.isInteger(dayNum) || dayNum < 1 || dayNum > 31) {
+        errs.day = "Enter a whole day between 1 and 31.";
+      }
+      if (!String(data.time || "").trim()) {
+        errs.time = "Event time is required.";
+      }
+    } else if (type === "project") {
+      const name = String(data.name || "").trim();
+      if (!name) errs.name = "Project name is required.";
+      else if (name.length > 100) errs.name = "Project name must be 100 characters or fewer.";
+    } else if (type === "task") {
+      const title = String(data.title || "").trim();
+      if (!title) errs.title = "Task title is required.";
+      else if (title.length > 200) errs.title = "Task title must be 200 characters or fewer.";
+      if (!(data.projectId || projects[0]?.id)) {
+        errs.projectId = "Create a project before adding tasks.";
+      }
+    }
+
+    setFieldErrors(errs);
+    const firstKey = Object.keys(errs)[0];
+    if (firstKey) {
+      formEl?.querySelector(`[name="${firstKey}"]`)?.focus();
+      return false;
+    }
+    return true;
+  };
+
   const submit = async (event) => {
     event.preventDefault();
+    if (loading) return;
     setError("");
-    const data = Object.fromEntries(new FormData(event.currentTarget));
-    if (!data.name && !data.title && !data.email) {
-      return setError("Please complete the required field.");
+    const formEl = event.currentTarget;
+    const data = Object.fromEntries(new FormData(formEl));
+    if (!validateModal(data, formEl)) {
+      return;
     }
     setLoading(true);
     try {
@@ -452,17 +509,19 @@ export function CreateModal() {
   };
 
   return (
-    <Modal title={titles[type]} onClose={() => setCreateModal(null)}>
-      <form className="modal-form" onSubmit={submit}>
+    <Modal title={titles[type]} onClose={() => { if (!loading) setCreateModal(null); }}>
+      <form className="modal-form" onSubmit={submit} noValidate>
         {type === "invite" ? (
           <>
-            <Field label="Email address">
+            <Field label="Email address" required error={fieldErrors.email}>
               <input
                 name="email"
-                className="input"
+                className={`input ${fieldErrors.email ? "input-invalid" : ""}`}
                 type="email"
                 placeholder="name@company.com"
+                aria-invalid={Boolean(fieldErrors.email)}
                 onChange={(event) => {
+                  clearFieldError("email");
                   if (event.target.value.trim() && error) {
                     const errLower = error.toLowerCase();
                     if (
@@ -486,12 +545,14 @@ export function CreateModal() {
             </Field>
           </>
         ) : type === "workspace" ? (
-          <Field label="Workspace name">
+          <Field label="Workspace name" required error={fieldErrors.name}>
             <input
               name="name"
-              className="input"
+              className={`input ${fieldErrors.name ? "input-invalid" : ""}`}
               placeholder="Startup Team"
+              aria-invalid={Boolean(fieldErrors.name)}
               onChange={(event) => {
+                clearFieldError("name");
                 if (event.target.value.trim() && error) {
                   const errLower = error.toLowerCase();
                   if (
@@ -507,22 +568,37 @@ export function CreateModal() {
           </Field>
         ) : type === "event" ? (
           <>
-            <Field label="Event title">
-              <input name="title" className="input" required />
+            <Field label="Event title" required error={fieldErrors.title}>
+              <input
+                name="title"
+                className={`input ${fieldErrors.title ? "input-invalid" : ""}`}
+                aria-invalid={Boolean(fieldErrors.title)}
+                onChange={() => clearFieldError("title")}
+                required
+              />
             </Field>
             <div className="field-row">
-              <Field label="Day of month">
+              <Field label="Day of month" required error={fieldErrors.day}>
                 <input
                   name="day"
-                  className="input"
+                  className={`input ${fieldErrors.day ? "input-invalid" : ""}`}
                   type="number"
                   min="1"
                   max="31"
+                  aria-invalid={Boolean(fieldErrors.day)}
+                  onChange={() => clearFieldError("day")}
                   required
                 />
               </Field>
-              <Field label="Time">
-                <input name="time" className="input" type="time" required />
+              <Field label="Time" required error={fieldErrors.time}>
+                <input
+                  name="time"
+                  className={`input ${fieldErrors.time ? "input-invalid" : ""}`}
+                  type="time"
+                  aria-invalid={Boolean(fieldErrors.time)}
+                  onChange={() => clearFieldError("time")}
+                  required
+                />
               </Field>
             </div>
             <Field label="Project">
@@ -538,16 +614,22 @@ export function CreateModal() {
           </>
         ) : (
           <>
-            <Field label={type === "task" ? "Task title" : "Project name"}>
+            <Field
+              label={type === "task" ? "Task title" : "Project name"}
+              required
+              error={type === "task" ? fieldErrors.title : fieldErrors.name}
+            >
               <input
                 name={type === "task" ? "title" : "name"}
-                className="input"
+                className={`input ${(type === "task" ? fieldErrors.title : fieldErrors.name) ? "input-invalid" : ""}`}
                 placeholder={
                   type === "task"
                     ? "Update onboarding flow"
                     : "Website Redesign"
                 }
+                aria-invalid={Boolean(type === "task" ? fieldErrors.title : fieldErrors.name)}
                 onChange={(event) => {
+                  clearFieldError(type === "task" ? "title" : "name");
                   if (event.target.value.trim() && error) {
                     const errLower = error.toLowerCase();
                     if (
@@ -572,11 +654,12 @@ export function CreateModal() {
             {type === "task" && (
               <>
                 <div className="field-row">
-                  <Field label="Project">
+                  <Field label="Project" required error={fieldErrors.projectId}>
                     <select
                       name="projectId"
-                      className="input"
+                      className={`input ${fieldErrors.projectId ? "input-invalid" : ""}`}
                       defaultValue={createModalProjectId || projects[0]?.id}
+                      onChange={() => clearFieldError("projectId")}
                     >
                       {projects.map((project) => (
                         <option key={project.id} value={project.id}>
@@ -651,6 +734,7 @@ export function CreateModal() {
           <Button
             type="button"
             variant="secondary"
+            disabled={loading}
             onClick={() => setCreateModal(null)}
           >
             Cancel

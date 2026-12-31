@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  LoaderCircle,
   Paperclip,
   Plus,
   Send,
@@ -139,6 +140,7 @@ export default function TaskDrawer() {
           <div className="drawer-header-actions">
             <IconButton
               label="Duplicate task"
+              disabled={duplicateTask.isPending || deleteTask.isPending}
               onClick={() => {
                 duplicateTask.mutate(task.id);
                 setTask(null);
@@ -148,6 +150,7 @@ export default function TaskDrawer() {
             </IconButton>
             <IconButton
               label="Delete task"
+              disabled={duplicateTask.isPending || deleteTask.isPending}
               onClick={() => {
                 if (window.confirm(`Delete ${task.title}?`)) {
                   deleteTask.mutate(task.id);
@@ -452,20 +455,31 @@ export default function TaskDrawer() {
                   <span>
                     <button
                       type="button"
-                      aria-label="Attach file"
+                      aria-label={uploadAttachment.isPending ? "Uploading file..." : "Attach file"}
+                      disabled={uploadAttachment.isPending}
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      <Paperclip size={15} />
+                      {uploadAttachment.isPending ? (
+                        <LoaderCircle className="animate-spin" size={15} />
+                      ) : (
+                        <Paperclip size={15} />
+                      )}
                     </button>
                     <input
                       type="file"
                       ref={fileInputRef}
+                      disabled={uploadAttachment.isPending}
                       style={{ display: "none" }}
                       onChange={handleFileUpload}
                     />
                   </span>
-                  <Button icon={Send} onClick={sendComment}>
-                    Send
+                  <Button
+                    icon={Send}
+                    loading={addComment.isPending}
+                    disabled={addComment.isPending || !comment.trim()}
+                    onClick={sendComment}
+                  >
+                    {addComment.isPending ? "Sending..." : "Send"}
                   </Button>
                 </div>
               </div>

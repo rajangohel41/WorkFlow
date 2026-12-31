@@ -5,15 +5,22 @@ export function Button({
   variant = "primary",
   icon: Icon,
   loading,
+  disabled,
   className = "",
   ...props
 }) {
+  const isDisabled = Boolean(disabled || loading)
   return (
-    <button className={`btn btn-${variant} ${className}`} {...props}>
+    <button
+      className={`btn btn-${variant} ${className}`}
+      disabled={isDisabled}
+      aria-busy={Boolean(loading) || undefined}
+      {...props}
+    >
       {loading ? (
-        <LoaderCircle className="animate-spin" size={16} />
+        <LoaderCircle className="animate-spin" size={16} aria-hidden="true" />
       ) : Icon ? (
-        <Icon size={16} />
+        <Icon size={16} aria-hidden="true" />
       ) : null}
       {children}
     </button>
@@ -82,13 +89,23 @@ export function PageHeader({ title, subtitle, actions }) {
   )
 }
 
-export function Field({ label, error, hint, children }) {
+export function Field({ label, error, hint, required, children }) {
   return (
     <label className="field">
-      <span>{label}</span>
+      <span>
+        {label}
+        {required && (
+          <span className="required-mark" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        )}
+      </span>
       {children}
       {error ? (
-        <small className="error">{error}</small>
+        <small className="error" role="alert">
+          {error}
+        </small>
       ) : hint ? (
         <small>{hint}</small>
       ) : null}
