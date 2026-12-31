@@ -30,7 +30,7 @@ export function AuthProvider({ children }) {
 }
 
 export function ProtectedRoute() {
-  const { data, isLoading, isError, error } = useMe();
+  const { data, isLoading, isError, error, refetch } = useMe();
   const location = useLocation();
   const organizationId = useAppStore((state) => state.organizationId);
 
@@ -71,14 +71,23 @@ export function ProtectedRoute() {
   }
 
   if (isError) {
-    if (error?.status === 401 || !error?.status) {
+    if (error?.status === 401) {
       return (
         <Navigate to="/login" replace state={{ from: location.pathname }} />
       );
     }
+    const isOffline =
+      typeof navigator !== "undefined" && navigator.onLine === false;
+    const isServerUnavailable =
+      !isOffline &&
+      typeof error?.status === "number" &&
+      error.status >= 500;
     return (
       <Suspense fallback={<div className="auth-loading"><p>Loading…</p></div>}>
-        <ErrorPage type="network" />
+        <ErrorPage
+          type={isServerUnavailable ? "503" : "network"}
+          onRetry={() => refetch()}
+        />
       </Suspense>
     );
   }

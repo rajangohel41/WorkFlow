@@ -22,11 +22,19 @@ Deploying `backend/src/index.js` on a stateful host near **Mumbai (`ap-south-1`)
 2. Provides fixed outbound IP(s) for strict `/32` Atlas allowlisting.
 3. Hosts persistent Socket.IO WebSocket connections with Redis pub/sub scaling and graceful `SIGTERM` shutdown.
 
-### Supported Platforms
-- **Render** (Web Service, Singapore/regional static egress IP)
-- **Railway** (Node service with static outbound IP enabled)
-- **Fly.io** (Dedicated egress IP in `bom` / Mumbai)
-- **VPS / Cloud VM** (e.g., AWS EC2 / Lightsail / DigitalOcean in `ap-south-1` / `blr1` behind Caddy/Nginx TLS)
+> **Strictly ₹0/month?** See [`ORACLE_FREE_DEPLOY.md`](./ORACLE_FREE_DEPLOY.md) and the ready-to-run Docker Compose + Caddy kit under `backend/deploy/oracle/` (no Redis required on a single VM!).
+
+### Hosting Comparison (Verified Fixed Outbound IP + Socket.IO)
+
+| Platform | Region | Fixed Outbound IP | WebSockets / Socket.IO | Est. Monthly Cost | Notes |
+|---|---|---|---|---|---|
+| **Oracle Cloud Always Free** *(₹0/mo option)* | **Mumbai (`ap-mumbai-1`)** | 1 reserved public IP (tier limit) | Yes (VM) | **₹0/mo** | `A1.Flex` (2 OCPU / 12 GB ARM) or `E2.1.Micro` (1 GB AMD); watch capacity & 7-day idle reclamation |
+| **AWS Lightsail** *(Best paid Mumbai match)* | **Mumbai (`ap-south-1`)** | **Included free** while attached | Yes (persistent Node/Docker) | **$5/mo** (512 MB, 500 GB) or **$7/mo** (1 GB, 1 TB) | Exact same region as Atlas `Cluster0` (`AP_SOUTH_1`); India accounts billed in INR + GST |
+| **DigitalOcean Basic Droplet** *(Best paid value)* | **Bangalore (`BLR1`)** | **Included free** (Reserved IPv4 while attached) | Yes (persistent Node/Docker) | **$4/mo** (512 MB, 500 GiB) or **$6/mo** (1 GB, 1 TiB) | Very low latency to Mumbai Atlas; simple flat billing |
+| **Railway Pro** | Singapore (no Mumbai) | Included in Pro (HA IP group) | Yes (always-on w/ static IP) | **$20/mo** base (usage credit) | Static IPs **not** available on $5 Hobby plan |
+| **Fly.io** | Mumbai (`bom`) | Dedicated egress IP (~$3.60/mo) | Yes (persistent micro-VM) | **~$6–$10/mo** | Requires Fly.io account |
+| **Render** | Singapore (no Mumbai) | Dedicated IP set ($100/mo + $25 Pro) | Yes (Starter $7/mo) | **$132/mo** min | Free tier sleeps & uses shared rotating CIDRs |
+| **Vercel Pro + Static IPs** | `iad1`/`bom1` | Add-on ($100/mo/project + $20 Pro) | **No** (Serverless) | **~$120/mo** min | Still cannot host persistent Socket.IO |
 
 ### Service Settings
 - **Root Directory:** `backend`

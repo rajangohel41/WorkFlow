@@ -4,7 +4,10 @@ import { User, hashPassword } from "../models/User.js"
 import {
   Organization,
   OrganizationMember,
+  Invitation,
 } from "../models/Organization.js"
+import { Activity } from "../models/Activity.js"
+import { createNotification } from "../services/notify.js"
 import {
   randomToken,
   signAccessToken,
@@ -233,6 +236,11 @@ router.post("/google", async (req, res, next) => {
       refreshToken,
     })
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        message: "An account with this email or Google account already exists.",
+      })
+    }
     if (error.status) {
       return res.status(error.status).json({ message: error.message })
     }
@@ -281,6 +289,11 @@ router.post("/google/link", requireAuth, async (req, res, next) => {
       user: serializeUser(user),
     })
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        message: "This Google account is already linked to another WorkFlow account.",
+      })
+    }
     if (error.status) {
       return res.status(error.status).json({ message: error.message })
     }
@@ -359,9 +372,14 @@ router.get("/me", requireAuth, async (req, res, next) => {
         role: m.role,
         plan: m.organizationId.plan,
       }))
+    const accessToken = signAccessToken(
+      req.user._id.toString(),
+      req.user.tokenVersion || 0,
+    )
     res.json({
       user: serializeUser(req.user),
       organizations,
+      accessToken,
     })
   } catch (error) {
     next(error)
@@ -541,6 +559,61 @@ router.post("/onboarding", requireAuth, async (req, res, next) => {
       userId: req.user._id,
       role: "Owner",
     })
+
+    const createdInvites = []
+    if (Array.isArray(invites) && invites.length > 0) {
+      const io = req.app.get("io")
+      const ownerEmail = req.user.email.toLowerCase().trim()
+      const seen = new Set([ownerEmail])
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+      for (const rawEmail of invites.slice(0, 20)) {
+        if (typeof rawEmail !== "string") continue
+        const normalizedEmail = rawEmail.trim().toLowerCase()
+        if (!emailRegex.test(normalizedEmail) || seen.has(normalizedEmail)) continue
+        seen.add(normalizedEmail)
+
+        try {
+          const token = crypto.randomBytes(24).toString("hex")
+          const invitation = await Invitation.create({
+            organizationId: organization._id,
+            email: normalizedEmail,
+            role: "Member",
+            token,
+            invitedBy: req.user._id,
+            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          })
+          createdInvites.push(normalizedEmail)
+
+          await Activity.create({
+            organizationId: organization._id,
+            actorId: req.user._id,
+            text: "invited",
+            target: normalizedEmail,
+          })
+
+          const existingUser = await User.findOne({ email: normalizedEmail }).select("_id")
+          if (existingUser) {
+            await createNotification(io, {
+              organizationId: organization._id,
+              userId: existingUser._id,
+              actorId: req.user._id,
+              title: `You were invited to join ${organization.name}`,
+              message: `${req.user.name} invited you to join as Member`,
+              meta: `${req.user.name} invited you as Member · Just now`,
+              entityType: "invitation",
+              entityId: invitation._id,
+              requireActiveMembership: false,
+            })
+          }
+        } catch (inviteError) {
+          if (inviteError?.code !== 11000) {
+            console.warn("[onboarding] Failed to create invitation:", inviteError.message)
+          }
+        }
+      }
+    }
+
     res.cookie("organizationId", organization._id.toString(), {
       ...cookieOptions,
       maxAge: 30 * 24 * 60 * 60 * 1000,
@@ -552,7 +625,7 @@ router.post("/onboarding", requireAuth, async (req, res, next) => {
         slug: organization.slug,
         plan: organization.plan,
       },
-      invitesQueued: invites.length,
+      invitesQueued: createdInvites.length,
     })
   } catch (error) {
     next(error)

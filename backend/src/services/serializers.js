@@ -144,6 +144,8 @@ export function serializeEvent(event) {
   return {
     id: event._id.toString(),
     day: event.day,
+    ...(event.month !== undefined ? { month: event.month } : {}),
+    ...(event.year !== undefined ? { year: event.year } : {}),
     title: event.title,
     time: event.time,
     color: event.color,

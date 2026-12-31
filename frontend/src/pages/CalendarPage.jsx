@@ -23,6 +23,16 @@ export default function CalendarPage() {
   const [view, setView] = useState("Month")
   const [date, setDate] = useState(new Date())
 
+  const visibleEvents = useMemo(() => {
+    const viewMonth = date.getMonth() + 1
+    const viewYear = date.getFullYear()
+    return events.filter((event) => {
+      if (event.year && event.year !== viewYear) return false
+      if (event.month && event.month !== viewMonth) return false
+      return true
+    })
+  }, [events, date])
+
   const month = date.toLocaleDateString("en-US", {
     month: "long",
     year: "numeric",
@@ -164,7 +174,7 @@ export default function CalendarPage() {
                 key={index}
               >
                 <span className={day.today ? "today" : ""}>{day.date}</span>
-                {events
+                {visibleEvents
                   .filter((event) => event.day === day.date && !day.muted)
                   .map(eventButton)}
               </div>
@@ -179,12 +189,12 @@ export default function CalendarPage() {
                 ? "This week's schedule"
                 : `${date.toLocaleDateString("en-US", { month: "long", day: "numeric" })}`}
             </strong>
-            <span>{events.length} events</span>
+            <span>{visibleEvents.length} events</span>
           </header>
-          {events.length === 0 ? (
+          {visibleEvents.length === 0 ? (
             <p className="empty-hint">No scheduled events or task deadlines.</p>
           ) : (
-            events.slice(0, view === "Day" ? 3 : 7).map((event) => (
+            visibleEvents.slice(0, view === "Day" ? 3 : 7).map((event) => (
               <div key={event.id}>
                 <time>{event.time || "All day"}</time>
                 <span className={`agenda-dot ${event.color || "indigo"}`} />

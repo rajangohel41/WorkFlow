@@ -38,15 +38,20 @@ router.get("/", async (req, res, next) => {
     const projectMap = Object.fromEntries(
       projects.map((p) => [p._id.toString(), p]),
     )
-    const taskEvents = tasks.map((task) => ({
-      id: `task-${task._id}`,
-      day: new Date(task.dueDate).getUTCDate(),
-      title: `${task.displayId}: ${task.title}`,
-      time: "",
-      color: "blue",
-      taskId: task.displayId,
-      projectSlug: projectMap[task.projectId.toString()]?.slug,
-    }))
+    const taskEvents = tasks.map((task) => {
+      const due = new Date(task.dueDate)
+      return {
+        id: `task-${task._id}`,
+        day: due.getUTCDate(),
+        month: due.getUTCMonth() + 1,
+        year: due.getUTCFullYear(),
+        title: `${task.displayId}: ${task.title}`,
+        time: "",
+        color: "blue",
+        taskId: task.displayId,
+        projectSlug: projectMap[task.projectId.toString()]?.slug,
+      }
+    })
     res.json({
       events: [...events.map(serializeEvent), ...taskEvents],
     })
@@ -57,13 +62,27 @@ router.get("/", async (req, res, next) => {
 
 router.post("/", requireRole("Owner", "Admin", "Manager", "Member"), async (req, res, next) => {
   try {
-    const { title, day, time, projectSlug } = req.body || {}
+    const { title, day, month, year, time, projectSlug } = req.body || {}
     if (typeof title !== "string" || !title.trim() || title.trim().length > 200) {
       return res.status(422).json({ message: "Event title is required (max 200 chars)" })
     }
     const parsedDay = Number(day)
     if (!Number.isInteger(parsedDay) || parsedDay < 1 || parsedDay > 31) {
       return res.status(422).json({ message: "Day must be an integer between 1 and 31" })
+    }
+    let parsedMonth
+    if (month !== undefined && month !== null && month !== "") {
+      parsedMonth = Number(month)
+      if (!Number.isInteger(parsedMonth) || parsedMonth < 1 || parsedMonth > 12) {
+        return res.status(422).json({ message: "Month must be an integer between 1 and 12" })
+      }
+    }
+    let parsedYear
+    if (year !== undefined && year !== null && year !== "") {
+      parsedYear = Number(year)
+      if (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > 2100) {
+        return res.status(422).json({ message: "Year must be between 2000 and 2100" })
+      }
     }
     let projectId
     if (projectSlug) {
@@ -80,6 +99,8 @@ router.post("/", requireRole("Owner", "Admin", "Manager", "Member"), async (req,
       organizationId: req.organization._id,
       title: title.trim(),
       day: parsedDay,
+      ...(parsedMonth !== undefined ? { month: parsedMonth } : {}),
+      ...(parsedYear !== undefined ? { year: parsedYear } : {}),
       time: typeof time === "string" ? time.trim().slice(0, 40) : "",
       projectId,
       createdBy: req.user._id,

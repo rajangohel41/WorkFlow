@@ -15,6 +15,7 @@ import { CalendarEvent } from "../src/models/CalendarEvent.js"
 import { canWriteTasks, formatRelative, slugify, initials } from "../src/utils/helpers.js"
 import { sanitizeMiddleware } from "../src/middleware/sanitize.js"
 import { verifyGoogleIdToken } from "../src/services/googleAuth.js"
+import { errorHandler } from "../src/middleware/errorHandler.js"
 
 const TEST_PORT = Number(process.env.WORKFLOW_TEST_PORT || 5109)
 const API_BASE = `http://127.0.0.1:${TEST_PORT}/api/v1`
@@ -84,6 +85,28 @@ async function runUnitChecks() {
   } finally {
     process.env.NODE_ENV = prevEnv
   }
+
+  // errorHandler: DB outage maps to 503 DB_UNAVAILABLE without leaking host/URI/IP
+  let capturedStatus = null
+  let capturedBody = null
+  const mockRes = {
+    headersSent: false,
+    status(code) {
+      capturedStatus = code
+      return this
+    },
+    json(body) {
+      capturedBody = body
+      return this
+    },
+  }
+  const dbErr = new Error("Could not connect to mongodb+srv://secret@cluster0.example.net from 1.2.3.4")
+  dbErr.name = "MongooseServerSelectionError"
+  errorHandler(dbErr, {}, mockRes, () => {})
+  assert.equal(capturedStatus, 503)
+  assert.equal(capturedBody.code, "DB_UNAVAILABLE")
+  assert.equal(JSON.stringify(capturedBody).includes("cluster0"), false)
+  assert.equal(JSON.stringify(capturedBody).includes("secret"), false)
   console.log("  [PASS] Unit checks passed")
 }
 
@@ -342,6 +365,25 @@ async function run() {
     })
     assert.equal(unknownProjCalRes.status, 404)
     console.log("  [PASS] 8")
+
+    // 9. Database readiness endpoints (/ready and /api/v1/ready)
+    console.log("[TEST 9] Readiness endpoints verify active MongoDB connection")
+    const readyRoot = await fetch(`http://127.0.0.1:${TEST_PORT}/ready`)
+    assert.equal(readyRoot.status, 200)
+    const readyRootJson = await readyRoot.json()
+    assert.deepEqual(readyRootJson, { ok: true, status: "ready", db: "connected" })
+
+    const readyApi = await request("/ready")
+    assert.equal(readyApi.status, 200)
+    assert.deepEqual(readyApi.data, { ok: true, status: "ready", db: "connected" })
+
+    // 10. GET /auth/me returns fresh in-memory accessToken (for cross-origin Socket.IO after refresh) and never refreshToken
+    const meWithToken = await request("/auth/me", { headers: ownerHeaders })
+    assert.equal(meWithToken.status, 200)
+    assert.equal(typeof meWithToken.data.accessToken, "string")
+    assert.ok(meWithToken.data.accessToken.length > 20)
+    assert.equal(meWithToken.data.refreshToken, undefined)
+    console.log("  [PASS] 9")
 
     console.log("\n==================================================")
     console.log("ALL ALPHA AUDIT REGRESSION TESTS PASSED!")

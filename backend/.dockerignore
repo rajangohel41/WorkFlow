@@ -1,0 +1,12 @@
+node_modules
+npm-debug.log*
+.env
+.env.*
+uploads/*
+tests
+.git
+.gitignore
+Dockerfile
+.dockerignore
+fly.toml
+DEPLOYMENT.md

@@ -3,7 +3,7 @@ import mongoose from "mongoose"
 import { env } from "./config/env.js"
 import { connectDb } from "./db/connect.js"
 import { app } from "./app.js"
-import { initSocketServer } from "./sockets/index.js"
+import { initSocketServer, closeSocketServer } from "./sockets/index.js"
 
 await connectDb()
 
@@ -18,9 +18,7 @@ async function gracefulShutdown(signal = "SIGTERM") {
   console.log(`Gracefully shutting down server (${signal})...`)
 
   try {
-    if (io && typeof io.close === "function") {
-      await io.close()
-    }
+    await closeSocketServer(io)
     if (server.listening) {
       await new Promise((resolve, reject) => {
         server.close((error) => {
@@ -45,6 +43,7 @@ process.once("SIGTERM", () => {
   gracefulShutdown("SIGTERM")
 })
 
-server.listen(env.port, () => {
-  console.log(`WorkFlow API listening on http://localhost:${env.port}`)
+const host = process.env.HOST || "0.0.0.0"
+server.listen(env.port, host, () => {
+  console.log(`WorkFlow API listening on http://${host}:${env.port}`)
 })
