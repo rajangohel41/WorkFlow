@@ -321,6 +321,16 @@ export default function DashboardLayout() {
   const setMobileNav = useAppStore((s) => s.setMobileNav);
 
   useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth > 900 && useAppStore.getState().mobileNav) {
+        setMobileNav(false);
+      }
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [setMobileNav]);
+
+  useEffect(() => {
     const close = (event) => {
       if (event.key === "Escape") {
         useAppStore.getState().setNotifications(false);
