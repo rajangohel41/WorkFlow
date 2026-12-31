@@ -58,6 +58,7 @@ function General() {
     organization?.defaultView || "board",
   );
   const [saving, setSaving] = useState(false);
+  const [nameError, setNameError] = useState("");
 
   useEffect(() => {
     if (organization?.name) setName(organization.name);
@@ -66,10 +67,20 @@ function General() {
   }, [organization?.name, organization?.slug, organization?.defaultView]);
 
   const handleSave = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setNameError("Workspace name is required.");
+      return;
+    }
+    if (trimmed.length > 100) {
+      setNameError("Workspace name must be 100 characters or fewer.");
+      return;
+    }
+    setNameError("");
     try {
       setSaving(true);
       const updated = await organizationService.updateCurrent({
-        name,
+        name: trimmed,
         slug,
         defaultView,
       });
@@ -89,12 +100,18 @@ function General() {
     >
       <Field
         label="Workspace name"
+        required
+        error={nameError}
         hint="This is the name visible to everyone in your workspace."
       >
         <input
-          className="input"
+          className={`input ${nameError ? "input-invalid" : ""}`}
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          aria-invalid={Boolean(nameError)}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (nameError) setNameError("");
+          }}
         />
       </Field>
       <Field label="Workspace URL">

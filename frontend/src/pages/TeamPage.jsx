@@ -12,6 +12,7 @@ import {
   Button,
   IconButton,
   PageHeader,
+  Skeleton,
 } from "../components/ui/index.jsx";
 
 export default function TeamPage() {
@@ -113,8 +114,9 @@ export default function TeamPage() {
         </select>
       </div>
       {invitationsLoading ? (
-        <div className="card invitation-list">
-          <p>Loading pending invitations...</p>
+        <div className="card invitation-list" aria-busy="true" aria-label="Loading invitations">
+          <Skeleton className="skeleton-line skeleton-short" />
+          <Skeleton className="skeleton-line skeleton-row" />
         </div>
       ) : invitations.length > 0 ? (
         <div className="card invitation-list">
@@ -136,6 +138,7 @@ export default function TeamPage() {
               </div>
               <div className="invitation-actions">
                 <Button
+                  loading={acceptInvitation.isPending}
                   onClick={() => acceptInvitation.mutate(invitation.token)}
                   disabled={
                     acceptInvitation.isPending || rejectInvitation.isPending
@@ -145,6 +148,7 @@ export default function TeamPage() {
                 </Button>
                 <Button
                   variant="secondary"
+                  loading={rejectInvitation.isPending}
                   onClick={() => rejectInvitation.mutate(invitation.token)}
                   disabled={
                     acceptInvitation.isPending || rejectInvitation.isPending
@@ -159,7 +163,11 @@ export default function TeamPage() {
       ) : null}
       <div className="table-card team-table">
         {isLoading ? (
-          <p className="loading-state">Loading team members...</p>
+          <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: "12px" }} aria-busy="true" aria-label="Loading team members">
+            {[1, 2, 3, 4].map((n) => (
+              <Skeleton className="skeleton-line skeleton-row" key={n} />
+            ))}
+          </div>
         ) : filtered.length === 0 ? (
           <div className="empty-state">
             <h3>No members found</h3>
@@ -238,6 +246,7 @@ export default function TeamPage() {
                         <>
                           <IconButton
                             label={`Resend invite to ${person.email}`}
+                            disabled={resendInvitation.isPending || revokeInvitation.isPending}
                             onClick={() =>
                               resendInvitation.mutate(person.invitationToken)
                             }
@@ -246,6 +255,7 @@ export default function TeamPage() {
                           </IconButton>
                           <IconButton
                             label={`Revoke invite for ${person.email}`}
+                            disabled={resendInvitation.isPending || revokeInvitation.isPending}
                             onClick={() =>
                               window.confirm(
                                 `Revoke invitation for ${person.email}?`,
@@ -260,6 +270,7 @@ export default function TeamPage() {
                         person.role !== "Owner" && (
                           <IconButton
                             label={`Remove ${person.name}`}
+                            disabled={removeMember.isPending}
                             onClick={() =>
                               window.confirm(
                                 `Remove ${person.name} from the workspace?`,

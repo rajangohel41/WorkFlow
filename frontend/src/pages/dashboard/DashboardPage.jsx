@@ -23,6 +23,7 @@ import {
   Card,
   PageHeader,
   ProgressBar,
+  Skeleton,
 } from "../../components/ui/index.jsx";
 
 function CompletionChart({
@@ -33,7 +34,13 @@ function CompletionChart({
   onRetry,
 }) {
   if (loading)
-    return <div className="chart-empty">Loading completion data...</div>;
+    return (
+      <div className="skeleton-chart" aria-busy="true" aria-label="Loading completion data">
+        {[35, 65, 45, 80, 55, 70, 40].map((h, i) => (
+          <div className="skeleton skeleton-bar-col" style={{ height: `${h}%` }} key={i} />
+        ))}
+      </div>
+    );
   if (error)
     return (
       <div className="chart-empty">
@@ -255,7 +262,7 @@ export default function DashboardPage() {
               <div className="kpi-value">
                 <strong>
                   {loading ? (
-                    <span className="kpi-loading-dots">…</span>
+                    <Skeleton className="skeleton-kpi" />
                   ) : error ? (
                     <span className="kpi-error-state" title="Failed to load metric">—</span>
                   ) : (
