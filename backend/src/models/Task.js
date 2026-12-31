@@ -92,14 +92,14 @@ export async function nextTaskDisplayId(organizationId) {
     counter = await TaskCounter.findOneAndUpdate(
       { organizationId },
       { $inc: { seq: 1 } },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: "after" },
     )
   } catch (err) {
     if (err?.code === 11000) {
       counter = await TaskCounter.findOneAndUpdate(
         { organizationId },
         { $inc: { seq: 1 } },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: "after" },
       )
     } else {
       throw err

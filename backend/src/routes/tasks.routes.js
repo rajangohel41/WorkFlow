@@ -523,7 +523,7 @@ const handleBulkUpdate = async (req, res, next) => {
       const updated = await Task.findOneAndUpdate(
         filter,
         { $set: setFields, $inc: { version: 1 } },
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       )
       if (!updated) {
         return res.status(403).json({
@@ -779,7 +779,7 @@ const handleTaskUpdate = async (req, res, next) => {
         $set: setFields,
         $inc: { version: 1 },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     )
 
     if (!updated) {
@@ -984,7 +984,7 @@ router.post("/:taskId/comments", requireRole("Owner", "Admin", "Manager", "Membe
     const updatedTask = await Task.findByIdAndUpdate(
       ctx.task._id,
       { $inc: { commentCount: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     )
     ctx.task.commentCount = updatedTask.commentCount
     const activity = await Activity.create({
@@ -1058,7 +1058,7 @@ router.delete("/:taskId/comments/:commentId", requireRole("Owner", "Admin", "Man
     const updatedTask = await Task.findOneAndUpdate(
       { _id: ctx.task._id, commentCount: { $gt: 0 } },
       { $inc: { commentCount: -1 } },
-      { new: true },
+      { returnDocument: "after" },
     )
     ctx.task.commentCount = updatedTask ? updatedTask.commentCount : 0
     const io = req.app.get("io")
@@ -1221,7 +1221,7 @@ router.post(
           $push: { attachments: attachment },
           $inc: { fileCount: 1 },
         },
-        { new: true },
+        { returnDocument: "after" },
       )
       ctx.task = updatedTask
 
@@ -1286,7 +1286,7 @@ router.post(
           $push: { attachments: attachment },
           $inc: { fileCount: 1 },
         },
-        { new: true },
+        { returnDocument: "after" },
       )
       ctx.task = updatedTask
 
@@ -1338,7 +1338,7 @@ router.delete("/:taskId/attachments/:attachmentId", requireRole("Owner", "Admin"
         $pull: { attachments: { _id: attachment._id } },
         $inc: { fileCount: -1 },
       },
-      { new: true },
+      { returnDocument: "after" },
     )
     if (!updatedTask) {
       return res.status(404).json({ message: "Attachment not found" })

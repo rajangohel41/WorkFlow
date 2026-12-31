@@ -223,17 +223,15 @@ export function LoginPage() {
           </div>
         </Field>
         <Field
-          label={
-            <span className="label-row">
-              Password <Link to="/forgot-password">Forgot password?</Link>
-            </span>
-          }
+          label="Password"
+          labelAction={<Link to="/forgot-password">Forgot password?</Link>}
           required
           error={errors.password?.message}
         >
           <PasswordInput
             placeholder="••••••••"
             autoComplete="current-password"
+            className={errors.password ? "input-invalid" : ""}
             aria-invalid={errors.password ? "true" : undefined}
             {...register("password")}
           />
@@ -420,6 +418,7 @@ export function SignupPage() {
           <PasswordInput
             placeholder="Create a strong password"
             autoComplete="new-password"
+            className={errors.password ? "input-invalid" : ""}
             aria-invalid={errors.password ? "true" : undefined}
             {...register("password")}
           />
